@@ -432,7 +432,7 @@ async function observeNativeAudio(page) {
     window.nativeAudioStarts=[]
     const start=AudioBufferSourceNode.prototype.start
     AudioBufferSourceNode.prototype.start=function(...args){
-      if(this.buffer&&this.buffer.length>1&&!this.loop)window.nativeAudioStarts.push(this.buffer.duration)
+      if(this.buffer&&this.buffer.length>1&&!this.loop&&this.buffer.duration<1)window.nativeAudioStarts.push(this.buffer.duration)
       return start.apply(this,args)
     }
   })

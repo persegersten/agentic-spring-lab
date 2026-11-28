@@ -7,12 +7,12 @@ async function observeAudio(page, html5 = false) {
     const start=AudioBufferSourceNode.prototype.start,stop=AudioBufferSourceNode.prototype.stop
     AudioBufferSourceNode.prototype.start=function(...args){
       if(this.buffer?.length>1){
-        (this.loop?window.musicStarts:window.effectStarts).push(this)
-        if(this.loop)window.musicAudit.push({event:'start',duration:this.buffer.duration,time:performance.now(),active:window.musicStarts.filter(source=>!source.musicTestStopped).length})
+        (this.loop||this.buffer.duration>1?window.musicStarts:window.effectStarts).push(this)
+        if(this.loop||this.buffer.duration>1)window.musicAudit.push({event:'start',duration:this.buffer.duration,time:performance.now(),active:window.musicStarts.filter(source=>!source.musicTestStopped).length})
       }
       return start.apply(this,args)
     }
-    AudioBufferSourceNode.prototype.stop=function(...args){this.musicTestStopped=true;if(this.loop&&this.buffer?.length>1)window.musicAudit.push({event:'stop',duration:this.buffer.duration,time:performance.now()});return stop.apply(this,args)}
+    AudioBufferSourceNode.prototype.stop=function(...args){this.musicTestStopped=true;if((this.loop||this.buffer?.duration>1)&&this.buffer?.length>1)window.musicAudit.push({event:'stop',duration:this.buffer.duration,time:performance.now()});return stop.apply(this,args)}
   },html5)
   // Observe the real production Howler instance; do not replace the music channel or its audio sink.
   await page.route('**/src/presentation/music.ts*',async route=>{
@@ -104,7 +104,7 @@ test('real music waits for a gesture, loops beyond its end and keeps independent
   expect(await page.evaluate(()=>window.musicStarts.length)).toBe(0)
   await page.getByRole('slider',{name:'Musikvolym',exact:true}).click()
   await expect.poll(async()=>(await musicState(page)).filter(sound=>sound.playing).length).toBe(1)
-  state.status='FINISHED';state.placements=[{playerId:'local',placement:1,winner:true}];state.continuous.revision++
+  state.status='FINISHED';state.continuous.revision++
   await expect.poll(()=>musicState(page)).toEqual([])
   expect(await page.evaluate(()=>window.musicStarts.every(sound=>sound.musicTestStopped))).toBe(true)
 })
@@ -281,7 +281,7 @@ test('both clients follow all four flag phases with sequential fades and unchang
     }
     state.continuous.revision++;await alice.waitForTimeout(650)
     expect(await alice.evaluate(()=>window.musicStarts.length)).toBe(4)
-    state.status='FINISHED';state.placements=[{playerId:'local',placement:1,winner:true}];state.continuous.revision++
+    state.status='FINISHED';state.continuous.revision++
     for(const page of [...pages,joining])await expect.poll(()=>musicState(page)).toEqual([])
   } finally {await Promise.all(contexts.map(context=>context.close()))}
 })
@@ -406,4 +406,137 @@ test('HTML5 phase transitions remain sequential and respect controls during fade
   captured(state,3);await expectMusic(page,.2,'04-reckoning.ogg')
   expect(await page.evaluate(()=>Math.max(...window.htmlMusicCounts))).toBeLessThanOrEqual(1)
   state.status='FINISHED';state.continuous.revision++;await expect.poll(()=>musicState(page)).toEqual([])
+})
+
+async function expectTriumph(page,volume=.1) {
+  await expect.poll(async()=>(await musicState(page)).filter(sound=>sound.file.endsWith('05-triumph.ogg')&&sound.playing&&!sound.loop&&Math.abs(sound.volume-volume)<.0001).length).toBe(1)
+}
+function finish(state,shared=false) {
+  state.status='FINISHED';state.placements=[{playerId:'local',placement:1,winner:true},
+    {playerId:'other',placement:shared?1:2,winner:shared}];state.continuous.revision++
+}
+
+for(const shared of [false,true])test(`live triumph plays once for winner and other observer; original effect recipients remain intact (shared=${shared})`,async({browser})=>{
+  test.setTimeout(60000)
+  const contexts=[]
+  try{
+    const first=await browser.newContext();contexts.push(first)
+    const alice=await first.newPage();await observeAudio(alice);const state=await fourFlags(alice)
+    const second=await browser.newContext();contexts.push(second)
+    const bob=await second.newPage();await observeAudio(bob);await setup(bob,undefined,state,'other')
+    for(const page of [alice,bob]){
+      await page.getByRole('slider',{name:'Musikvolym',exact:true}).press('Shift');await expectMusic(page,.1)
+    }
+    finish(state,shared)
+    for(const page of [alice,bob]){
+      await expectTriumph(page);await assertNoOverlap(page)
+      // The pre-existing victory cue lasts 650 ms; non-winners receive the 400 ms completion cue.
+      const winner=page===alice||shared
+      await expect.poll(()=>page.evaluate(()=>window.effectStarts.map(source=>Math.round(source.buffer.duration*1000)))).toContain(winner?650:400)
+    }
+    // Let the unmodified 14.77-second asset reach its natural end once.
+    await expect.poll(()=>musicState(alice),{timeout:20000}).toEqual([])
+    await expect.poll(()=>musicState(bob)).toEqual([])
+    state.continuous.revision++
+    for(const page of [alice,bob]){
+      await page.getByRole('slider',{name:'Musikvolym',exact:true}).fill('35')
+      await page.getByRole('button',{name:'Stäng av ljud'}).click();await page.getByRole('button',{name:'Slå på ljud'}).click()
+      await page.waitForTimeout(600)
+      expect(await page.evaluate(()=>window.musicStarts.filter(source=>!source.loop).length)).toBe(1)
+      expect(await musicState(page)).toEqual([])
+      await page.reload();await page.getByRole('slider',{name:'Musikvolym',exact:true}).press('Shift')
+      await page.waitForTimeout(600);expect(await musicState(page)).toEqual([])
+      expect(await page.evaluate(()=>window.musicStarts.length)).toBe(0)
+    }
+  } finally {await Promise.all(contexts.map(context=>context.close()))}
+})
+
+for(const blocked of ['mute','master','music','gesture'])test(`blocked live triumph stays skipped after settings and gestures (${blocked})`,async({page})=>{
+  await observeAudio(page)
+  const preferences={muted:blocked==='mute',volume:blocked==='master'?0:.5,musicVolume:blocked==='music'?0:.2}
+  const state=await setup(page,JSON.stringify(preferences))
+  if(blocked!=='gesture')await page.getByRole('slider',{name:'Musikvolym',exact:true}).press('ArrowRight')
+  if(blocked==='music')await page.getByRole('slider',{name:'Musikvolym',exact:true}).fill('0')
+  finish(state)
+  await expect(page.locator('.game-page')).toHaveCount(1)
+  // Wait for the authoritative finish to be consumed before restoring audibility.
+  await expect(page.locator('h1 span').filter({hasText:'Slut'})).toBeVisible()
+  if(blocked==='mute')await page.getByRole('button',{name:'Slå på ljud'}).click()
+  await page.getByRole('slider',{name:'Ljudvolym',exact:true}).fill('50')
+  await page.getByRole('slider',{name:'Musikvolym',exact:true}).fill('35')
+  await page.getByRole('slider',{name:'Musikvolym',exact:true}).press('Shift')
+  await page.waitForTimeout(800)
+  expect(await musicState(page)).toEqual([])
+  expect(await page.evaluate(()=>window.musicStarts.some(source=>!source.loop))).toBe(false)
+})
+
+test('a finish learned through recovery stays silent after reconnect and later gestures',async({page})=>{
+  await observeAudio(page);const connection={offline:false,failures:0},state=await fourFlags(page,connection)
+  await page.getByRole('slider',{name:'Musikvolym',exact:true}).press('Shift');await expectMusic(page,.1)
+  connection.offline=true;await expect.poll(()=>connection.failures).toBeGreaterThan(0)
+  finish(state);connection.offline=false
+  await expect.poll(()=>musicState(page)).toEqual([])
+  await page.getByRole('slider',{name:'Musikvolym',exact:true}).fill('35');await page.waitForTimeout(700)
+  expect(await page.evaluate(()=>window.musicStarts.some(source=>!source.loop))).toBe(false)
+})
+
+for(const end of ['mute','leave','failure'])test(`pending triumph cannot start after cancellation or retry after failure (${end})`,async({page})=>{
+  await observeAudio(page);const state=await fourFlags(page)
+  let release;const wait=new Promise(resolve=>{release=resolve})
+  await page.route('**/audio/music/05-triumph.ogg',async route=>{await wait;if(end==='failure')await route.fulfill({status:404,body:'missing'});else await route.continue()})
+  try{
+    await page.getByRole('slider',{name:'Musikvolym',exact:true}).press('Shift');await expectMusic(page,.1)
+    const pending=page.waitForRequest('**/audio/music/05-triumph.ogg');finish(state);await pending
+    if(end==='mute')await page.getByRole('button',{name:'Stäng av ljud'}).click()
+    if(end==='leave')await page.goto('/')
+    release();await page.waitForTimeout(700)
+    if(end!=='leave'){
+      if(end==='mute')await page.getByRole('button',{name:'Slå på ljud'}).click()
+      await page.getByRole('slider',{name:'Musikvolym',exact:true}).fill('35');await page.waitForTimeout(500)
+      expect(await musicState(page)).toEqual([])
+    }
+    expect(await page.evaluate(()=>window.musicStarts.some(source=>!source.loop))).toBe(false)
+  } finally {release()}
+})
+
+test('live finish replaces a pending phase load and leaving an audible finale cleans up',async({page})=>{
+  await observeAudio(page);const state=await fourFlags(page)
+  let release;const wait=new Promise(resolve=>{release=resolve})
+  await page.route('**/audio/music/02-pursuit.ogg',async route=>{await wait;await route.continue()})
+  try{
+    await page.getByRole('slider',{name:'Musikvolym',exact:true}).press('Shift');await expectMusic(page,.1)
+    const pending=page.waitForRequest('**/audio/music/02-pursuit.ogg');captured(state,1);await pending
+    finish(state);await expectTriumph(page)
+    release();await page.waitForTimeout(600)
+    expect(await page.evaluate(()=>window.musicStarts.map(source=>Math.round(source.buffer.duration)))).toEqual([24,15])
+    await assertNoOverlap(page)
+    state.status='WAITING_FOR_PLAYERS';state.continuous.revision++
+    await expect(page.getByTestId('game-lobby')).toBeVisible();await expect.poll(()=>musicState(page)).toEqual([])
+  } finally {release()}
+})
+
+test('real HTML5 triumph is non-looping and cannot restart after its end',async({page})=>{
+  await observeAudio(page,true);const state=await fourFlags(page)
+  await page.getByRole('slider',{name:'Musikvolym',exact:true}).press('Shift');await expectMusic(page,.1)
+  finish(state);await expectTriumph(page)
+  await page.evaluate(()=>{const sound=window.musicHowler._howls.find(sound=>String(sound._src).includes('05-triumph'));sound.seek(sound.duration()-.2,sound._sounds[0]._id)})
+  await expect.poll(()=>musicState(page)).toEqual([])
+  await page.getByRole('slider',{name:'Musikvolym',exact:true}).fill('35');await page.waitForTimeout(500)
+  expect(await musicState(page)).toEqual([])
+})
+
+test('browser autoplay suspension at the live finish consumes triumph before a delayed resume',async({page})=>{
+  await observeAudio(page);const state=await fourFlags(page)
+  await page.getByRole('slider',{name:'Musikvolym',exact:true}).press('Shift');await expectMusic(page,.1)
+  await page.evaluate(async()=>{
+    const context=window.musicHowler.ctx,resume=context.resume.bind(context)
+    await context.suspend();context.resume=()=>new Promise(()=>{})
+    window.restoreMusicContext=async()=>{context.resume=resume;await resume()}
+  })
+  finish(state)
+  await expect.poll(()=>musicState(page)).toEqual([])
+  await page.evaluate(()=>window.restoreMusicContext())
+  await page.getByRole('slider',{name:'Musikvolym',exact:true}).press('Shift');await page.waitForTimeout(700)
+  expect(await musicState(page)).toEqual([])
+  expect(await page.evaluate(()=>window.musicStarts.some(source=>!source.loop))).toBe(false)
 })

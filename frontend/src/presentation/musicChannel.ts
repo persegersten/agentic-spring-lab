@@ -1,6 +1,6 @@
 import type { Howl, HowlOptions } from 'howler'
 import type { AudioSettings } from './audioController'
-import { loopMusicFiles, type LoopMusicTrack } from './musicSelection'
+import { loopMusicFiles, triumphMusicFile, type LoopMusicTrack, type MusicState } from './musicSelection'
 
 export type MusicSettings = AudioSettings & { musicVolume: number }
 type Sound = Pick<Howl, 'state' | 'play' | 'volume' | 'fade' | 'unload'>
@@ -11,18 +11,19 @@ type Environment = {
 }
 type Timers = { now(): number; set(callback: () => void, delay: number): number; clear(id: number): void }
 type Fade = { kind: 'in' | 'out'; from: number; to: number; at: number; until: number; timer: number }
-type Entry = { sound: Sound | null; id: number | null; pending: boolean; started: boolean; track: LoopMusicTrack; fadeIn: boolean; level: number; fade: Fade | null }
+type MusicTrack = LoopMusicTrack | 'triumph'
+type Entry = { sound: Sound | null; id: number | null; pending: boolean; started: boolean; track: MusicTrack; fadeIn: boolean; level: number; fade: Fade | null }
 
 export const basicMusicFile = loopMusicFiles[1]
 export const musicFadeMs = 400
 
-/** One loop, separate from sound-effect voices. Callbacks may only act on the current entry. */
+/** One music voice, separate from sound effects. Retired callbacks cannot activate old playback. */
 export function createMusicChannel(environment: Environment, timers: Timers = {
   now: () => performance.now(), set: (callback, delay) => globalThis.setTimeout(callback, delay), clear: id => globalThis.clearTimeout(id),
 }) {
   let settings: MusicSettings = { muted: false, volume: .5, musicVolume: .2 }
   let match: string | null = null
-  let track: LoopMusicTrack = 1
+  let track: MusicTrack = 1
   let fadeIn = false
   let current: Entry | null = null
   let gestureSeen = false
@@ -30,7 +31,10 @@ export function createMusicChannel(environment: Environment, timers: Timers = {
   let generation = 0
   // Unlock completion belongs to the game session and reconciles its latest phase.
   let session = 0
+  let observed: MusicState | null = null
+  let finishedGame: string | null = null
   const gain = () => settings.muted ? 0 : settings.volume * settings.musicVolume
+  const permitted = () => gestureSeen && (!environment.usingWebAudio() || environment.context()?.state === 'running')
   const clamp = (value: number) => Number.isFinite(value) ? Math.max(0, Math.min(1, value)) : 0
 
   function discard() {
@@ -44,6 +48,7 @@ export function createMusicChannel(environment: Environment, timers: Timers = {
     if (current !== entry) return
     const superseded = entry.track !== track
     failed = !superseded
+    if (entry.track === 'triumph' && !superseded) match = null
     discard()
     if (superseded) reconcile()
   }
@@ -77,7 +82,11 @@ export function createMusicChannel(environment: Environment, timers: Timers = {
     } catch { fail(entry) }
   }
   function reconcile() {
-    if (!match || gain() === 0) { if (current) discard(); return }
+    if (!match || gain() === 0 || (track === 'triumph' && !permitted())) {
+      if (track === 'triumph') match = null
+      if (current) discard()
+      return
+    }
     if (failed) return
     if (current && current.track !== track) {
       if (current.started) {
@@ -91,17 +100,22 @@ export function createMusicChannel(environment: Environment, timers: Timers = {
         level: 0, fade: null }
       current = entry
       try {
-        entry.sound = environment.create({ src: [loopMusicFiles[entry.track]], loop: true, autoplay: false,
+        entry.sound = environment.create({ src: [entry.track === 'triumph' ? triumphMusicFile : loopMusicFiles[entry.track]],
+          loop: entry.track !== 'triumph', autoplay: false,
           preload: true, volume: 0, pool: 1,
           onload: () => { if (current === entry) reconcile() },
           onunlock: () => { if (current === entry) reconcile() },
           onloaderror: () => fail(entry), onplayerror: () => fail(entry),
+          onend: () => { if (current === entry && entry.track === 'triumph') { match = null; discard() } },
           onplay: id => {
             if (current !== entry) {
               try { entry.sound?.unload() } catch { /* Ignore retired playback. */ }
               return
             }
-            if (!match || gain() === 0 || !gestureSeen) { discard(); return }
+            if (!match || gain() === 0 || !gestureSeen || (entry.track === 'triumph' && !permitted())) {
+              if (entry.track === 'triumph') match = null
+              discard(); return
+            }
             // Howler also emits play at loop boundaries; do not reset an active fade.
             if (entry.started) return
             entry.id = id; entry.pending = false; entry.started = true
@@ -132,19 +146,41 @@ export function createMusicChannel(environment: Environment, timers: Timers = {
       } catch { fail(entry) }
     }
   }
+  function setMatch(id: string | null, nextTrack: MusicTrack = 1) {
+    if (match === id && track === nextTrack) return
+    const sameMatch = match !== null && match === id
+    generation++
+    if (!sameMatch) { session++; discard() }
+    match = id; track = nextTrack; failed = false; fadeIn = sameMatch
+    if (current?.started && sameMatch) {
+      if (current.track === track) { fadeIn = false; transition(current, 'in') }
+      else transition(current, 'out', current.fade?.kind === 'out' ? current.fade.until : undefined)
+      return
+    }
+    reconcile()
+  }
   return {
-    setMatch(id: string | null, nextTrack: LoopMusicTrack = 1) {
-      if (match === id && track === nextTrack) return
-      const sameMatch = match !== null && match === id
-      generation++
-      if (!sameMatch) { session++; discard() }
-      match = id; track = nextTrack; failed = false; fadeIn = sameMatch
-      if (current?.started && sameMatch) {
-        if (current.track === track) { fadeIn = false; transition(current, 'in') }
-        else transition(current, 'out', current.fade?.kind === 'out' ? current.fade.until : undefined)
+    setMatch(id: string | null, nextTrack: LoopMusicTrack = 1) { setMatch(id, nextTrack) },
+    observeMatch(next: MusicState) {
+      const previous = observed
+      const sameGame = previous?.gameId === next.gameId
+      const recovered = sameGame && previous.recoveryEpoch !== next.recoveryEpoch
+      const liveFinish = sameGame && previous.status === 'RUNNING' && next.status === 'FINISHED' && !recovered
+      if (!sameGame) finishedGame = null
+      observed = { ...next }
+      if (next.status === 'FINISHED') {
+        if (finishedGame === next.gameId) {
+          if (recovered) setMatch(null)
+          return
+        }
+        // Consume before loading or fading. An inaudible opportunity is never deferred.
+        finishedGame = next.gameId
+        if (liveFinish && next.hasWinners && gain() > 0 && permitted()) setMatch(next.gameId, 'triumph')
+        else setMatch(null)
         return
       }
-      reconcile()
+      if (finishedGame === next.gameId) { setMatch(null); return }
+      setMatch(next.status === 'RUNNING' && next.track !== null ? next.gameId : null, next.track ?? 1)
     },
     configure(next: MusicSettings) {
       settings = { muted: next.muted, volume: clamp(next.volume), musicVolume: clamp(next.musicVolume) }
@@ -169,6 +205,7 @@ export function createMusicChannel(environment: Environment, timers: Timers = {
     },
     dispose() {
       match = null; gestureSeen = false; failed = false; fadeIn = false; session++
+      observed = null; finishedGame = null
       discard()
     },
   }

@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test'
 import { createMusicChannel, basicMusicFile } from '../frontend/src/presentation/musicChannel.ts'
-import { loopMusicFiles, selectMusic } from '../frontend/src/presentation/musicSelection.ts'
+import { loopMusicFiles, selectMusic, musicStateFor } from '../frontend/src/presentation/musicSelection.ts'
 
 function fixture({ loaded = true, webAudio = true } = {}) {
   const sounds=[]
@@ -215,5 +215,104 @@ test('mute and zero volume cancel fades, and failures in an outgoing track do no
   f.channel.configure({muted:false,volume:.5,musicVolume:.3});expect(f.sounds).toHaveLength(2)
   f.channel.unlock();expect(f.sounds).toHaveLength(3)
   expect(f.sound.options.src).toEqual([loopMusicFiles[2]])
+  f.channel.dispose()
+})
+
+const running = (extra={}) => ({gameId:'game',status:'RUNNING',track:4,hasWinners:false,recoveryEpoch:0,...extra})
+const finished = (extra={}) => running({status:'FINISHED',track:null,hasWinners:true,...extra})
+const audible = {muted:false,volume:.5,musicVolume:.2}
+
+test('live finale replaces the loop once, ends permanently and never replays on duplicate snapshots or gestures',()=>{
+  const f=fixture();f.channel.observeMatch(running());f.channel.unlock();const loop=f.sound;loop.emit('play')
+  f.channel.observeMatch(finished());expect(loop.fades.at(-1).to).toBe(0)
+  f.advance(400);const finale=f.sound
+  expect(finale.options).toMatchObject({src:['/audio/music/05-triumph.ogg'],loop:false,autoplay:false})
+  expect(loop.unloads).toBe(1);expect(finale.plays).toBe(1)
+  finale.emit('play');f.advance(400);expect(finale.volumes.at(-1).value).toBeCloseTo(.1)
+  f.channel.observeMatch(finished());expect(f.sounds).toHaveLength(2)
+  finale.emit('end');expect(finale.unloads).toBe(1)
+  f.channel.observeMatch(finished());f.channel.unlock();f.channel.configure(audible)
+  expect(f.sounds).toHaveLength(2);expect(finale.plays).toBe(1)
+  f.channel.dispose()
+})
+
+test('mute, zero gains and blocked autoplay consume the finish rather than defer it',()=>{
+  for(const blocked of ['mute','master','music','gesture','context']){
+    const f=fixture();f.channel.observeMatch(running())
+    if(blocked!=='gesture')f.channel.unlock()
+    if(blocked==='context')f.context.state='suspended'
+    f.channel.configure({...audible,muted:blocked==='mute',volume:blocked==='master'?0:.5,musicVolume:blocked==='music'?0:.2})
+    f.channel.observeMatch(finished())
+    f.context.state='running';f.channel.configure(audible);f.channel.unlock();f.channel.observeMatch(finished())
+    expect(f.sounds.some(sound=>sound.options.src[0].includes('05-triumph'))).toBe(false)
+    f.channel.dispose()
+  }
+})
+
+test('historical, recovered, different-game and winnerless finishes stay silent; recovery to running permits a later live finish',()=>{
+  for(const kind of ['initial','recovered','different','no-winners']){
+    const f=fixture();f.channel.unlock()
+    if(kind!=='initial')f.channel.observeMatch(running())
+    f.channel.observeMatch(finished({recoveryEpoch:kind==='recovered'?1:0,gameId:kind==='different'?'other':'game',hasWinners:kind!=='no-winners'}))
+    f.channel.unlock();f.channel.configure(audible)
+    expect(f.sounds.some(sound=>sound.options.src[0].includes('05-triumph'))).toBe(false)
+    f.channel.dispose()
+  }
+  const f=fixture();f.channel.observeMatch(running());f.channel.unlock()
+  f.channel.observeMatch(running({recoveryEpoch:1}));f.sound.emit('play')
+  f.channel.observeMatch(finished({recoveryEpoch:1}));f.advance(400)
+  expect(f.sound.options.loop).toBe(false);f.channel.dispose()
+})
+
+test('terminal request supersedes pending loop fades and loads without releasing obsolete callbacks',()=>{
+  for(const pending of ['out','in','load']){
+    const f=fixture({loaded:pending!=='load'});f.channel.observeMatch(running({track:1}));f.channel.unlock()
+    const first=f.sound
+    if(pending!=='load')first.emit('play')
+    f.channel.observeMatch(running({track:2}))
+    if(pending==='in'){f.advance(400);f.sound.emit('play');f.advance(100)}
+    const old=f.sound;f.channel.observeMatch(finished());f.advance(400)
+    const finale=f.sound;expect(finale.options.src).toEqual(['/audio/music/05-triumph.ogg'])
+    old.emit('load');old.emit('play');old.emit('end');f.cancelled.forEach(callback=>callback())
+    expect(f.sound).toBe(finale);expect(finale.unloads).toBe(0)
+    finale.emit('load');finale.emit('play');f.advance(400)
+    expect(finale.plays).toBe(1);expect(finale.volumes.at(-1).value).toBeCloseTo(.1)
+    f.channel.dispose()
+  }
+})
+
+test('failed or interrupted finales cannot retry, and stale callbacks cannot affect a new game',()=>{
+  for(const end of ['loaderror','playerror','mute','zero','recover','dispose','replace']){
+    const f=fixture({loaded:false});f.channel.observeMatch(running({track:null}));f.channel.unlock();f.channel.observeMatch(finished())
+    const finale=f.sound
+    if(end.endsWith('error'))finale.emit(end)
+    if(end==='mute')f.channel.configure({...audible,muted:true})
+    if(end==='zero')f.channel.configure({...audible,musicVolume:0})
+    if(end==='recover')f.channel.observeMatch(finished({recoveryEpoch:1}))
+    if(end==='dispose')f.channel.dispose()
+    if(end==='replace')f.channel.observeMatch(running({gameId:'new'}))
+    finale.emit('load');finale.emit('play');finale.emit('unlock');finale.emit('end')
+    f.channel.configure(audible);f.channel.unlock()
+    expect(f.sounds.filter(sound=>sound.options.src[0].includes('05-triumph'))).toHaveLength(1)
+    expect(finale.volumes).toHaveLength(0)
+    if(end==='replace'){expect(f.sound.options.loop).toBe(true);expect(f.sound.unloads).toBe(0)}
+    f.channel.dispose()
+  }
+})
+
+
+test('finale eligibility uses authoritative winning placements for any observer and carries recovery identity',()=>{
+  const view={id:'game',status:'FINISHED',board:{checkpoints:[]},players:[],placements:[{playerId:'other',winner:true},{playerId:'third',winner:true}]}
+  expect(musicStateFor(view,3)).toEqual({gameId:'game',status:'FINISHED',track:null,hasWinners:true,recoveryEpoch:3})
+  expect(musicStateFor({...view,placements:[{winner:false}]}).hasWinners).toBe(false)
+})
+
+test('a delayed browser resume cannot release a finale blocked at the finish boundary',async()=>{
+  const f=fixture();f.context.state='suspended'
+  let resume
+  f.context.resume=()=>new Promise(resolve=>{resume=()=>{f.context.state='running';resolve()}})
+  f.channel.observeMatch(running());f.channel.unlock();f.channel.observeMatch(finished())
+  resume();await Promise.resolve();f.channel.unlock();f.channel.observeMatch(finished())
+  expect(f.sounds.some(sound=>sound.options.src[0].includes('05-triumph'))).toBe(false)
   f.channel.dispose()
 })

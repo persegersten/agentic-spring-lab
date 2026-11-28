@@ -149,25 +149,37 @@ The mapping is centralized in `frontend/src/presentation/musicSelection.ts`:
 | 3 | `03-conflict.ogg` |
 | 4 | `04-reckoning.ogg` |
 
-Finished matches, running matches without an available flag, the lobby and screens
-outside the game remain silent. Triumph belongs to slice 3 and is not selected by
-this implementation, including when finished placements contain winners. All five
-supplied OGG files remain unchanged.
+A live RUNNING → FINISHED transition with at least one authoritative winning
+placement offers `05-triumph.ogg` once to every connected observer, including
+non-winners and shared winners. The opportunity is consumed before asynchronous
+loading or fading, independently of visual playback completion. Mute, zero master
+or music volume, or unavailable browser autoplay permission at that boundary
+permanently skips it. Later gestures, unmuting and volume changes never replay it.
+Initial or recovered finished snapshots are historical and silent. Recovery to an
+ongoing match can still precede a later live finish.
+
+Triumph is non-looping and retires at its natural end. Interrupting it with mute,
+zero volume, recovery or navigation cancels it permanently; failed loading or
+playback cannot retry it. A new terminal selection replaces pending loop fades
+and loads. Finished matches without winners, running matches without available
+flags, the lobby and screens outside the game remain silent. All five supplied
+OGG files remain unchanged.
 
 Music uses a separate Howler instance with no sound-effect voice allocation or
 short-cue watchdog. The existing trusted-gesture listener unlocks both channels.
 An eligible loop may start after loading or a successful context resume; callbacks
 from a retired request cannot activate old playback. Repeated snapshots and
 ownership updates do not restart the loop. A failed asset or rejected play is
-isolated from gameplay and sound effects, and can be retried on a later gesture.
+isolated from gameplay and sound effects. Failed loops can be retried on a later
+gesture; a consumed finale cannot.
 Leaving the game releases the music Howl and invalidates pending callbacks.
 
 Phase changes use a 400 ms fade-out followed by a 400 ms fade-in. The old track is
 silent and unloaded before the next track starts; loading or browser readiness may
 add a silent gap. New phase requests replace pending targets, rather than queueing
 intermediate tracks. Volume changes rescale an active fade without restarting the
-track or extending its deadline. Mute, zero volume, finishing and leaving cancel
-pending work. Fade completions validate both their request and current playback
+track or extending its deadline. Mute, zero volume and leaving cancel pending work; finishing replaces loops
+with the eligible finale or silence. Fade completions validate both their request and current playback
 identity before acting; delayed unlock completion only reconciles the latest
 selection in its current game session.
 
@@ -239,3 +251,35 @@ no triumph playback was added. All five supplied music checksums are unchanged.
 Human listening, musical continuity on physical speakers and device-specific
 playback behaviour remain unverified. Playback/gain/source measurements do not
 establish subjective audio quality.
+
+### Live finale verification — slice 3
+
+`npm --prefix frontend run build` and `npm --prefix frontend run lint` passed.
+All 85 selected Chromium checks passed (4.4 minutes), using this workspace's
+`/tmp/wreckage-music-slice3.config.mjs`:
+
+```sh
+npm --prefix acceptance-tests test -- --config=/tmp/wreckage-music-slice3.config.mjs --grep 'music-policy.spec|audio-policy.spec|background-music.spec|audio preferences|audio settings|M2:|10×10, 10 players: everything fits 320×568|10×10, 10 players: everything fits 568×320'
+```
+
+All five original OGG checksums still match the pre-implementation files.
+
+The focused integration pass uses deterministic API-response game fixtures with
+real Chromium, production Howler playback and the original supplied audio files.
+Separate winner/non-winner browser contexts exercise both single and shared wins,
+including the existing 650 ms winner victory cue and 400 ms non-winner completion
+cue. Music playback is independent of those sound-effect recipients.
+
+Coverage includes natural triumph completion, duplicate snapshots, later controls
+and gestures, historical reloads, recovery, blocked live finishes (mute, each zero
+volume and unavailable autoplay), delayed audio-context resume, obsolete phase
+loads, failed or cancelled finale loads, and leaving during audible triumph.
+Injected timers additionally exercise terminal replacement during both fade
+stages and late load/play/end callbacks. Real HTML5 fallback exercises non-looping
+playback and permanent retirement. Prior-slice music, audio-policy and responsive
+regressions remain included.
+
+Human listening, perceived musical continuity and physical speaker quality could
+not be verified in this environment. Native playback observations and gain/source
+checks are integration evidence, not a human listening pass. Backend rules and
+production infrastructure were unchanged.
