@@ -5,6 +5,7 @@
 | Asset | Source / original filename | License | Modifications |
 | --- | --- | --- | --- |
 | `frontend/public/audio/*.wav` | Original Wreckage synthesis; filenames below | CC0 1.0 (see bundled `audio/LICENSE.txt`) | None after generation |
+| `frontend/public/audio/music/*.ogg` | Five original tracks supplied for [progressive background music](dev/idea7.md) | Not specified in the supplied brief | Unmodified supplied files |
 | Robot artwork | Original inline SVG in `GameBoard.tsx` | Project source; no external artwork | N/A |
 | M3 beams, sparks, debris, destruction, respawn and capture effects | Original inline SVG in `BoardEffects.tsx` / `LaserEffects.tsx` and CSS in `game-polish.css` | Project source; no external artwork | N/A |
 | HUD and command icons | Original inline SVG in `Icon.tsx` | Project source; no external artwork | N/A |
@@ -123,8 +124,8 @@ placements select victory rather than the neutral completion cue.
 There are at most eight audible voices and at most two motor voices. Motors are
 coalesced per vehicle, cue and tick. Remote motor/impact cues have an 80 ms per-cue
 cooldown and 0.55 gain relative to local cues. Local commands, crashes, capture and
-victory take precedence over remote sounds. No loops, music or continuous engines
-are introduced.
+victory take precedence over remote sounds. These limits apply only to sound
+effects; the separate music channel below does not consume their voices.
 
 The mute button and master-volume slider remain in the game heading. Preferences
 are stored in `wreckage-audio` with session-only fallback when storage is blocked.
@@ -135,3 +136,57 @@ Automated checks validate cue dispatch, voice policy, readiness/failure handling
 asset integrity and real Chromium Web Audio starts. Manual listening in Firefox,
 Safari and on mobile hardware remains part of audio release review; those checks
 are needed to assess timbre, fatigue, speaker balance and device-specific unlocking.
+
+## Background music — slice 1
+
+`01-awakening.ogg` plays as one continuous loop while the authoritative match is
+running and has an available flag. Slice 1 deliberately uses this same track for
+all flag phases. Finished matches, running matches without an available flag,
+the lobby and screens outside the game remain silent. Tracks 2–4, fades and the
+triumph finale belong to later slices and are not selected by this implementation.
+All five supplied OGG files remain unchanged.
+
+Music uses a separate Howler instance with no sound-effect voice allocation or
+short-cue watchdog. The existing trusted-gesture listener unlocks both channels.
+An eligible loop may start after loading or a successful context resume; callbacks
+from a retired request cannot activate old playback. Repeated snapshots and
+ownership updates do not restart the loop. A failed asset or rejected play is
+isolated from gameplay and sound effects, and can be retried on a later gesture.
+Leaving the game releases the music Howl and invalidates pending callbacks.
+
+The existing master control remains `Ljudvolym`. The independent `Musikvolym`
+slider is labelled `Musik` and defaults to 20%. Both values multiply, so the
+default 50% master and 20% music produce a music gain of 0.10. Preferences share
+the existing `wreckage-audio` record, adding `musicVolume`. Older records preserve
+their mute/master values and default music to 20%; invalid values are clamped or
+defaulted, with the existing session fallback when storage is unavailable.
+Mute or either zero-volume setting retires music playback. Restoring audibility
+may start the currently eligible loop, without replaying old gameplay sounds.
+On narrow screens, the two volume sliders share the existing heading height.
+
+### Focused mix verification
+
+Chromium decoded the original 24-second track and rendered a six-second preview
+containing music plus the existing movement, laser, hit, capture and victory cues.
+At the default master/music settings, full-track music RMS was 0.01396 after gain,
+below each sampled cue's gain-adjusted RMS (the quietest was movement at 0.02436).
+The preview's mixed peak was 0.35601 at 50% master, equivalent to 0.71201 at 100%
+master with music still at 20%, with no samples exceeding full scale. This is
+headroom evidence for that sequence, not a guarantee for every possible mix.
+
+The preview and measurements are available for this workspace session as
+`/tmp/wreckage-music-default-mix.wav` and `/tmp/wreckage-music-default-mix.json`.
+Human listening, perceived balance and real-device speaker quality remain
+unverified; these signal measurements are not a listening pass.
+
+Verification passed: frontend production build and lint; 49 selected music,
+sound-effect and responsive browser/policy checks, followed by the additional
+running-without-available-flags check (1 passed). Real Chromium playback continued
+beyond the supplied track's 24-second end, with no duplicate music source starts.
+Real HTML5 fallback looping, mute/zero-volume recovery and screen cleanup also
+passed. Other checks cover legacy/malformed/blocked preferences, failed files,
+retired callbacks, independent controls and the existing sound-effect policies.
+The separate default-mix measurement check passed as well. Browser game state was
+provided by deterministic API-response fixtures; no backend or game-rule changes
+were required. Temporary runner configuration is at
+`/tmp/wreckage-music-slice1.config.mjs` for this workspace session.

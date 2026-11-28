@@ -6,6 +6,15 @@
 .game-page button:hover:not(:disabled){background:linear-gradient(#65736d,#3e4b49);filter:none}
 .game-page button:disabled{opacity:.5}
 .game-page button:focus-visible,.audio-controls input:focus-visible{outline:2px solid var(--amber);outline-offset:2px}
+.audio-controls .music-volume{gap:3px;font-size:10px;color:var(--muted)}
+@media(max-width:699px){
+  .audio-controls{display:grid;grid-template-columns:28px auto;grid-template-rows:14px 14px;gap:0 4px}
+  .audio-controls button{grid-row:1 / 3}
+  .audio-controls label{justify-content:space-between;gap:3px;font-size:8px;color:var(--muted)}
+  .audio-controls label:first-of-type::before{content:'Ljud'}
+  .audio-controls .music-volume{font-size:8px}
+  .audio-controls input{width:42px;height:14px}
+}
 .game-heading .tick-status{color:#d5ded5;font-family:ui-monospace,SFMono-Regular,Consolas,monospace}
 .board-stage .board-wrap{background:linear-gradient(145deg,#89938c,#3c4849 45%,#647270);border-color:#172123;border-radius:3px;box-shadow:inset 0 0 0 1px #c5ccad55,0 4px 8px #0006}
 .board{background-color:#283439;background-image:linear-gradient(#b0bfbc16 1px,transparent 1px),linear-gradient(90deg,#b0bfbc16 1px,transparent 1px)}

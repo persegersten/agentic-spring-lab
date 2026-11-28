@@ -11,6 +11,7 @@ import { AudioControls } from './AudioControls'
 import { Icon } from './Icon'
 import { commandLabels } from './commandLabels'
 import type { MovementOrder, PlayerGame, PlayerSession } from '../types/game'
+import { flagOwnership } from './flagOwnership'
 
 const commands: MovementOrder[] = ['FORWARD_1','REVERSE_1','TURN_LEFT','TURN_RIGHT','U_TURN','LASER']
 type Pending = {command:MovementOrder; requestId:string}
@@ -51,7 +52,7 @@ export function ContinuousGame({view,session,onSnapshot,recoveryEpoch=0}:{recove
   return <MotionConfig reducedMotion="user"><main className="game-page" data-testid="game-page">
       <div className="game-heading">
         <h1>WRECKAGE <span>{finishing ? 'Avslutar' : view.status === 'FINISHED' ? 'Slut' : 'Spelar'}</span></h1>
-        <AudioControls />
+        <AudioControls musicGameId={view.status === 'RUNNING' && flagOwnership(view.board, view.players).some(flag => flag.available) ? view.id : undefined}/>
         <TickStatus snapshot={c} running={view.status === 'RUNNING'} finishing={finishing}/>
       </div>
     <section className="game-viewport" aria-label="Spelöversikt">

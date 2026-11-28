@@ -1,0 +1,209 @@
+import { expect, test } from '@playwright/test'
+
+async function observeAudio(page, html5 = false) {
+  await page.addInitScript(html5 => {
+    window.musicStarts=[];window.effectStarts=[]
+    if(html5){window.AudioContext=undefined;window.webkitAudioContext=undefined;return}
+    const start=AudioBufferSourceNode.prototype.start,stop=AudioBufferSourceNode.prototype.stop
+    AudioBufferSourceNode.prototype.start=function(...args){
+      if(this.buffer?.length>1)(this.loop?window.musicStarts:window.effectStarts).push(this)
+      return start.apply(this,args)
+    }
+    AudioBufferSourceNode.prototype.stop=function(...args){this.musicTestStopped=true;return stop.apply(this,args)}
+  },html5)
+  // Observe the real production Howler instance; do not replace the music channel or its audio sink.
+  await page.route('**/src/presentation/music.ts',async route=>{
+    const response=await route.fetch()
+    await route.fulfill({response,body:await response.text()+'\nwindow.musicHowler = Howler;\n'})
+  })
+}
+
+async function setup(page, preferences) {
+  const gameId='10000000-0000-0000-0000-000000000077',playerId='local'
+  if(preferences!==undefined)await page.addInitScript(value=>{
+    if(!localStorage.getItem('music-preference-fixture')){
+      localStorage.setItem('wreckage-audio',value);localStorage.setItem('music-preference-fixture','1')
+    }
+  },preferences)
+  await page.addInitScript(session=>localStorage.setItem(`wreckage-session:${session.gameId}`,JSON.stringify(session)),{gameId,playerId,token:'test'})
+  const state={id:gameId,playerId,status:'RUNNING',shieldAvailable:true,placements:[],configuration:{maxPlayers:10},
+    players:[{id:playerId,name:'Alice',score:0,crashes:0,visitedCheckpoints:[],capturedCheckpoints:0}],
+    vehicles:[{id:'robot',playerId,x:1,y:1,direction:'NORTH',status:'ACTIVE'}],
+    board:{width:10,height:10,walls:[],pits:[],obstacles:[],spawnPoints:[],conveyors:[],rotators:[],controlPoints:[],
+      checkpoints:[1,2].map(order=>({id:`CP${order}`,order,position:{x:order+1,y:1}}))},round:null,
+    continuous:{revision:1,tick:1,serverTime:new Date().toISOString(),nextTick:new Date(Date.now()+2000).toISOString(),intervalMillis:2000,
+      queue:[null,null,null,null,null],lastExecutedCommand:'WAIT',activeShieldPlayerIds:[],shieldTicksRemaining:0}}
+  await page.route(`**/games/${gameId}/players/${playerId}`,route=>route.fulfill({json:state}))
+  await page.route(`**/games/${gameId}/commands`,route=>{
+    const slot=state.continuous.queue.findIndex((value,index)=>index>=2&&value===null)
+    if(slot>=0)state.continuous.queue[slot]=route.request().postDataJSON().command
+    state.continuous.revision++
+    return route.fulfill({json:state})
+  })
+  await page.goto(`/game/${gameId}`)
+  await expect(page.getByTestId('game-board')).toBeVisible()
+  return state
+}
+
+const musicState = page => page.evaluate(()=>{
+  const sounds=window.musicHowler?._howls.filter(sound=>String(sound._src).includes('/audio/music/'))??[]
+  return sounds.map(sound=>({playing:sound.playing(),loop:sound.loop(),volume:sound._sounds.length?sound.volume(sound._sounds[0]._id):0,state:sound.state()}))
+})
+async function expectMusic(page, volume) {
+  await expect.poll(async()=>{
+    const music=await musicState(page)
+    return music.filter(sound=>sound.playing&&sound.loop&&Math.abs(sound.volume-volume)<.0001).length
+  }).toBe(1)
+}
+
+test('real music waits for a gesture, loops beyond its end and keeps independent master-scaled controls',async({page})=>{
+  test.setTimeout(60000)
+  await observeAudio(page)
+  const state=await setup(page)
+  await expect(page.getByRole('slider',{name:'Musikvolym',exact:true})).toHaveValue('20')
+  await page.evaluate(()=>window.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true})))
+  expect(await page.evaluate(()=>window.musicStarts.length)).toBe(0)
+  await page.getByRole('button',{name:'Framåt',exact:true}).click()
+  await expectMusic(page,.1)
+  await expect.poll(()=>page.evaluate(()=>window.musicStarts.length)).toBe(1)
+  await expect.poll(()=>page.evaluate(()=>window.effectStarts.length)).toBe(1)
+  // The supplied track is 24 seconds. This verifies an actual loop, not an edited short replacement.
+  await page.waitForTimeout(25000)
+  await expectMusic(page,.1)
+  expect(await page.evaluate(()=>window.musicStarts.length)).toBe(1)
+  expect(await page.evaluate(()=>window.musicStarts[0].loop&&!window.musicStarts[0].musicTestStopped)).toBe(true)
+  state.players[0].visitedCheckpoints=['CP1'];state.players[0].capturedCheckpoints=1;state.continuous.revision++
+  await expect(page.locator('[data-testid="flag-status"][data-checkpoint-id="CP1"]')).toHaveAttribute('data-state','owned')
+  expect(await page.evaluate(()=>window.musicStarts.length)).toBe(1)
+  await page.getByRole('slider',{name:'Musikvolym',exact:true}).fill('40')
+  await expectMusic(page,.2)
+  await page.getByRole('slider',{name:'Ljudvolym',exact:true}).fill('25')
+  await expectMusic(page,.1)
+  expect(await page.evaluate(()=>window.musicStarts.length)).toBe(1)
+  await page.getByRole('slider',{name:'Musikvolym',exact:true}).fill('0')
+  await expect.poll(()=>musicState(page)).toEqual([])
+  await page.getByRole('button',{name:'Höger',exact:true}).click()
+  await expect.poll(()=>page.evaluate(()=>window.effectStarts.length)).toBe(2)
+  await page.getByRole('slider',{name:'Musikvolym',exact:true}).fill('40')
+  await expectMusic(page,.1)
+  await page.getByRole('button',{name:'Stäng av ljud'}).click()
+  await expect.poll(()=>musicState(page)).toEqual([])
+  await page.getByRole('button',{name:'Slå på ljud'}).click()
+  await expectMusic(page,.1)
+  await page.reload()
+  await expect(page.getByRole('slider',{name:'Musikvolym',exact:true})).toHaveValue('40')
+  await expect(page.getByRole('slider',{name:'Ljudvolym',exact:true})).toHaveValue('25')
+  expect(await page.evaluate(()=>window.musicStarts.length)).toBe(0)
+  await page.getByRole('slider',{name:'Musikvolym',exact:true}).click()
+  await expect.poll(async()=>(await musicState(page)).filter(sound=>sound.playing).length).toBe(1)
+  state.status='FINISHED';state.placements=[{playerId:'local',placement:1,winner:true}];state.continuous.revision++
+  await expect.poll(()=>musicState(page)).toEqual([])
+  expect(await page.evaluate(()=>window.musicStarts.every(sound=>sound.musicTestStopped))).toBe(true)
+})
+
+for(const [name,preferences,muted,master,music] of [
+  ['legacy','{"muted":true,"volume":0.23}',true,'23','20'],
+  ['saved','{"muted":false,"volume":0.7,"musicVolume":0.12}',false,'70','12'],
+  ['malformed','broken-json',false,'50','20'],
+  ['invalid music','{"muted":true,"volume":0.23,"musicVolume":"bad"}',true,'23','20'],
+  ['bounded','{"muted":false,"volume":2,"musicVolume":-1}',false,'100','0'],
+])test(`music preferences preserve existing settings and supply safe defaults (${name})`,async({page})=>{
+  await setup(page,preferences)
+  await expect(page.getByRole('button',{name:muted?'Slå på ljud':'Stäng av ljud'})).toHaveAttribute('aria-pressed',String(muted))
+  await expect(page.getByRole('slider',{name:'Ljudvolym',exact:true})).toHaveValue(master)
+  await expect(page.getByRole('slider',{name:'Musikvolym',exact:true})).toHaveValue(music)
+  await expect.poll(()=>page.evaluate(()=>JSON.parse(localStorage.getItem('wreckage-audio')))).toEqual({muted,volume:Number(master)/100,musicVolume:Number(music)/100})
+})
+
+test('blocked preference storage leaves both volume controls and mute usable',async({page})=>{
+  await page.addInitScript(()=>{
+    const get=Storage.prototype.getItem,set=Storage.prototype.setItem
+    Storage.prototype.getItem=function(key){if(key==='wreckage-audio')throw new Error('blocked');return get.call(this,key)}
+    Storage.prototype.setItem=function(key,value){if(key==='wreckage-audio')throw new Error('blocked');return set.call(this,key,value)}
+  })
+  await observeAudio(page)
+  await setup(page)
+  await page.getByRole('slider',{name:'Musikvolym',exact:true}).fill('30')
+  await page.getByRole('slider',{name:'Ljudvolym',exact:true}).fill('40')
+  await page.getByRole('button',{name:'Stäng av ljud'}).click()
+  await expect.poll(()=>musicState(page)).toEqual([])
+  await page.getByRole('button',{name:'Slå på ljud'}).click()
+  await expectMusic(page,.12)
+})
+
+test('real HTML5 music loops and stops cleanly without Web Audio',async({page})=>{
+  await observeAudio(page,true)
+  const state=await setup(page)
+  await page.getByRole('button',{name:'Framåt',exact:true}).click()
+  await expectMusic(page,.1)
+  await page.evaluate(()=>{
+    const sound=window.musicHowler._howls.find(sound=>String(sound._src).includes('/audio/music/'))
+    sound.seek(sound.duration()-.2,sound._sounds[0]._id)
+  })
+  await page.waitForTimeout(500)
+  await expectMusic(page,.1)
+  expect(await page.evaluate(()=>window.musicHowler._howls.find(sound=>String(sound._src).includes('/audio/music/')).seek())).toBeLessThan(2)
+  await page.getByRole('slider',{name:'Musikvolym',exact:true}).fill('0')
+  await expect.poll(()=>musicState(page)).toEqual([])
+  await page.getByRole('slider',{name:'Musikvolym',exact:true}).fill('40')
+  await expectMusic(page,.2)
+  await page.getByRole('button',{name:'Stäng av ljud'}).click()
+  await expect.poll(()=>musicState(page)).toEqual([])
+  await page.getByRole('button',{name:'Slå på ljud'}).click()
+  await expectMusic(page,.2)
+  state.status='WAITING_FOR_PLAYERS';state.continuous.revision++
+  await expect(page.getByTestId('game-lobby')).toBeVisible()
+  await expect.poll(()=>musicState(page)).toEqual([])
+  await page.goto('/')
+  await expect(page.getByRole('button',{name:'Bjud in till nytt spel',exact:true})).toBeVisible()
+})
+
+for(const failure of ['missing','invalid'])test(`failed music leaves real sound effects and command submission usable (${failure})`,async({page})=>{
+  const errors=[];page.on('pageerror',error=>errors.push(error.message))
+  await observeAudio(page)
+  await page.route('**/audio/music/01-awakening.ogg',route=>route.fulfill({status:failure==='missing'?404:200,contentType:'audio/ogg',body:'unavailable'}))
+  await setup(page)
+  await page.getByRole('button',{name:'Framåt',exact:true}).click()
+  await expect(page.getByTestId('slot-3')).toContainText('FORWARD_1')
+  await expect.poll(()=>page.evaluate(()=>window.effectStarts.length)).toBe(1)
+  expect(await page.evaluate(()=>window.musicStarts.length)).toBe(0)
+  expect(errors).toEqual([])
+})
+
+test('a delayed music load cannot play after finishing or a later gesture',async({page})=>{
+  await observeAudio(page)
+  let release
+  const wait=new Promise(resolve=>{release=resolve})
+  await page.route('**/audio/music/01-awakening.ogg',async route=>{await wait;await route.continue()})
+  const state=await setup(page)
+  await page.getByRole('button',{name:'Framåt',exact:true}).click()
+  state.status='FINISHED';state.continuous.revision++
+  await expect.poll(()=>musicState(page)).toEqual([])
+  release()
+  await page.waitForTimeout(500)
+  await page.getByRole('slider',{name:'Musikvolym',exact:true}).fill('35')
+  expect(await page.evaluate(()=>window.musicStarts.length)).toBe(0)
+  await expect.poll(()=>musicState(page)).toEqual([])
+})
+
+test('music controls remain inside the heading on small and landscape screens',async({page})=>{
+  await page.setViewportSize({width:320,height:568})
+  await setup(page)
+  for(const viewport of [{width:320,height:568},{width:390,height:844},{width:568,height:320},{width:1280,height:720}]){
+    await page.setViewportSize(viewport)
+    const overflow=await page.locator('.game-heading').evaluate(el=>el.scrollWidth>el.clientWidth)
+    expect(overflow,`Heading overflow at ${viewport.width}x${viewport.height}`).toBe(false)
+    for(const name of ['Ljudvolym','Musikvolym'])await expect(page.getByRole('slider',{name,exact:true})).toBeInViewport({ratio:1})
+    if(viewport.width===320)await page.screenshot({path:'/tmp/wreckage-music-controls-320.png'})
+  }
+})
+
+test('a running match without available flags stays silent after a trusted gesture',async({page})=>{
+  await observeAudio(page)
+  const state=await setup(page)
+  state.players[0].visitedCheckpoints=['CP1','CP2'];state.players[0].capturedCheckpoints=2;state.continuous.revision++
+  await expect(page.getByTestId('board-checkpoint')).toHaveCount(0)
+  await page.getByRole('slider',{name:'Musikvolym',exact:true}).click()
+  await expect.poll(()=>musicState(page)).toEqual([])
+  expect(await page.evaluate(()=>window.musicStarts.length)).toBe(0)
+})
