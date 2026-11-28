@@ -9,7 +9,7 @@ export const loopMusicFiles = {
 } as const
 export type LoopMusicTrack = keyof typeof loopMusicFiles
 export type MusicSelection = { gameId: string; track: LoopMusicTrack }
-export const triumphMusicFile = '/audio/music//audio/music/kmacleod-bit-bit-loop-127680.mp3'
+export const triumphMusicFile = '/audio/music/audio/music/kmacleod-bit-bit-loop-127680.mp3'
 export type MusicState = { gameId: string; status: PlayerGame['status']; track: LoopMusicTrack | null; hasWinners: boolean; recoveryEpoch: number }
 
 /** Only authoritative status and ownership select loops; finale eligibility is a separate live boundary. */
