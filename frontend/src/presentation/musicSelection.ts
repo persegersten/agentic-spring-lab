@@ -2,14 +2,14 @@ import type { PlayerGame } from '../types/game'
 import { flagOwnership } from '../components/flagOwnership'
 
 export const loopMusicFiles = {
-  1: '/audio/music/01-awakening.ogg',
-  2: '/audio/music/02-pursuit.ogg',
-  3: '/audio/music/03-conflict.ogg',
-  4: '/audio/music/04-reckoning.ogg',
+  1: '/audio/music/echobrainz-8bit-warriors-626111.mp3',
+  2: 'djartmusic-the-return-of-the-8-bit-era-301292.mp3',
+  3: '/audio/music/monume-8-bit-retro-629800.mp3',
+  4: '/audio/music/moodmode-game-8-bit-on-278083.mp3',
 } as const
 export type LoopMusicTrack = keyof typeof loopMusicFiles
 export type MusicSelection = { gameId: string; track: LoopMusicTrack }
-export const triumphMusicFile = '/audio/music/05-triumph.ogg'
+export const triumphMusicFile = '/audio/music//audio/music/kmacleod-bit-bit-loop-127680.mp3'
 export type MusicState = { gameId: string; status: PlayerGame['status']; track: LoopMusicTrack | null; hasWinners: boolean; recoveryEpoch: number }
 
 /** Only authoritative status and ownership select loops; finale eligibility is a separate live boundary. */
