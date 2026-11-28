@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useState } from 'react'
 import { gameAudio } from '../presentation/audio'
 import { gameMusic } from '../presentation/music'
 import type { MusicSettings } from '../presentation/musicChannel'
+import type { MusicSelection } from '../presentation/musicSelection'
 import { Icon } from './Icon'
 
 function load(): MusicSettings {
@@ -14,14 +15,16 @@ function load(): MusicSettings {
   } catch { /* Storage can be unavailable. */ }
   return { muted: false, volume: .5, musicVolume: .2 }
 }
-export function AudioControls({ musicGameId }: { musicGameId?: string }) {
+export function AudioControls({ musicSelection }: { musicSelection: MusicSelection | null }) {
   const [settings, setSettings] = useState(load)
   useLayoutEffect(() => {
     gameAudio.configure(settings)
     gameMusic.configure(settings)
     try { localStorage.setItem('wreckage-audio', JSON.stringify(settings)) } catch { /* Session-only preferences. */ }
   }, [settings])
-  useEffect(() => { gameMusic.setMatch(musicGameId ?? null) }, [musicGameId])
+  const gameId = musicSelection?.gameId ?? null
+  const track = musicSelection?.track
+  useEffect(() => { gameMusic.setMatch(gameId, track) }, [gameId, track])
   useEffect(() => {
     gameAudio.prepare()
     const unlock = (event: Event) => { if (event.isTrusted) { gameAudio.unlock(); gameMusic.unlock() } }

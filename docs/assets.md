@@ -137,14 +137,22 @@ asset integrity and real Chromium Web Audio starts. Manual listening in Firefox,
 Safari and on mobile hardware remains part of audio release review; those checks
 are needed to assess timbre, fatigue, speaker balance and device-specific unlocking.
 
-## Background music — slice 1
+## Background music
 
-`01-awakening.ogg` plays as one continuous loop while the authoritative match is
-running and has an available flag. Slice 1 deliberately uses this same track for
-all flag phases. Finished matches, running matches without an available flag,
-the lobby and screens outside the game remain silent. Tracks 2–4, fades and the
-triumph finale belong to later slices and are not selected by this implementation.
-All five supplied OGG files remain unchanged.
+Running matches loop the track selected from current authoritative flag availability.
+The mapping is centralized in `frontend/src/presentation/musicSelection.ts`:
+
+| Available flag | Looping track |
+| --- | --- |
+| 1 | `01-awakening.ogg` |
+| 2 | `02-pursuit.ogg` |
+| 3 | `03-conflict.ogg` |
+| 4 | `04-reckoning.ogg` |
+
+Finished matches, running matches without an available flag, the lobby and screens
+outside the game remain silent. Triumph belongs to slice 3 and is not selected by
+this implementation, including when finished placements contain winners. All five
+supplied OGG files remain unchanged.
 
 Music uses a separate Howler instance with no sound-effect voice allocation or
 short-cue watchdog. The existing trusted-gesture listener unlocks both channels.
@@ -153,6 +161,21 @@ from a retired request cannot activate old playback. Repeated snapshots and
 ownership updates do not restart the loop. A failed asset or rejected play is
 isolated from gameplay and sound effects, and can be retried on a later gesture.
 Leaving the game releases the music Howl and invalidates pending callbacks.
+
+Phase changes use a 400 ms fade-out followed by a 400 ms fade-in. The old track is
+silent and unloaded before the next track starts; loading or browser readiness may
+add a silent gap. New phase requests replace pending targets, rather than queueing
+intermediate tracks. Volume changes rescale an active fade without restarting the
+track or extending its deadline. Mute, zero volume, finishing and leaving cancel
+pending work. Fade completions validate both their request and current playback
+identity before acting; delayed unlock completion only reconciles the latest
+selection in its current game session.
+
+Selections use current server snapshots independently of graphical capture
+effects and playback delays. Multiple captures in one snapshot can skip tracks.
+Joining or recovering an ongoing match selects its current phase; recovery with
+unchanged availability does not restart an already playing loop. Ownership
+transfers do not affect selection unless flag availability actually changes.
 
 The existing master control remains `Ljudvolym`. The independent `Musikvolym`
 slider is labelled `Musik` and defaults to 20%. Both values multiply, so the
@@ -164,7 +187,7 @@ Mute or either zero-volume setting retires music playback. Restoring audibility
 may start the currently eligible loop, without replaying old gameplay sounds.
 On narrow screens, the two volume sliders share the existing heading height.
 
-### Focused mix verification
+### Focused mix verification — slice 1
 
 Chromium decoded the original 24-second track and rendered a six-second preview
 containing music plus the existing movement, laser, hit, capture and victory cues.
@@ -190,3 +213,29 @@ The separate default-mix measurement check passed as well. Browser game state wa
 provided by deterministic API-response fixtures; no backend or game-rule changes
 were required. Temporary runner configuration is at
 `/tmp/wreckage-music-slice1.config.mjs` for this workspace session.
+
+### Progressive soundtrack verification — slice 2
+
+Frontend production build, lint and all 65 selected music, sound-effect and
+responsive checks passed. The runner configuration for this workspace session is
+`/tmp/wreckage-music-slice2.config.mjs`. Browser game states come from deterministic
+API-response fixtures; the checks play the unmodified supplied OGG files through
+real Howler Web Audio and HTML5 audio.
+
+Two isolated player contexts followed all four flag phases. Sampled playback gains
+showed fade-out/fade-in ramps, and native source start/stop auditing found at most
+one active music source. A new observer joined the fourth phase directly. Ordinary
+refreshes and an ownership-transfer event left the current loop running without
+restarting it. HTML5 fallback also maintained at most one audible music track.
+
+Controlled-clock and injected-timer checks cover replacement during fade-out and
+fade-in, skipped intermediate phases, cancelled callbacks, volume changes without
+extended fade deadlines, mute/zero-volume cancellation and terminal teardown.
+Additional browser checks cover delayed loads, a deliberately delayed audio-context
+unlock, unavailable later assets, initial loading in a later phase and recovery
+with both unchanged and advanced availability. Finished states remain silent;
+no triumph playback was added. All five supplied music checksums are unchanged.
+
+Human listening, musical continuity on physical speakers and device-specific
+playback behaviour remain unverified. Playback/gain/source measurements do not
+establish subjective audio quality.

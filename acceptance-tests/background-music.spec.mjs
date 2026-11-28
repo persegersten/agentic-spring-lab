@@ -2,43 +2,49 @@ import { expect, test } from '@playwright/test'
 
 async function observeAudio(page, html5 = false) {
   await page.addInitScript(html5 => {
-    window.musicStarts=[];window.effectStarts=[]
+    window.musicStarts=[];window.effectStarts=[];window.musicAudit=[]
     if(html5){window.AudioContext=undefined;window.webkitAudioContext=undefined;return}
     const start=AudioBufferSourceNode.prototype.start,stop=AudioBufferSourceNode.prototype.stop
     AudioBufferSourceNode.prototype.start=function(...args){
-      if(this.buffer?.length>1)(this.loop?window.musicStarts:window.effectStarts).push(this)
+      if(this.buffer?.length>1){
+        (this.loop?window.musicStarts:window.effectStarts).push(this)
+        if(this.loop)window.musicAudit.push({event:'start',duration:this.buffer.duration,time:performance.now(),active:window.musicStarts.filter(source=>!source.musicTestStopped).length})
+      }
       return start.apply(this,args)
     }
-    AudioBufferSourceNode.prototype.stop=function(...args){this.musicTestStopped=true;return stop.apply(this,args)}
+    AudioBufferSourceNode.prototype.stop=function(...args){this.musicTestStopped=true;if(this.loop&&this.buffer?.length>1)window.musicAudit.push({event:'stop',duration:this.buffer.duration,time:performance.now()});return stop.apply(this,args)}
   },html5)
   // Observe the real production Howler instance; do not replace the music channel or its audio sink.
-  await page.route('**/src/presentation/music.ts',async route=>{
+  await page.route('**/src/presentation/music.ts*',async route=>{
     const response=await route.fetch()
     await route.fulfill({response,body:await response.text()+'\nwindow.musicHowler = Howler;\n'})
   })
 }
 
-async function setup(page, preferences) {
-  const gameId='10000000-0000-0000-0000-000000000077',playerId='local'
+async function setup(page, preferences, sharedState, playerId='local', connection) {
+  const gameId='10000000-0000-0000-0000-000000000077'
   if(preferences!==undefined)await page.addInitScript(value=>{
     if(!localStorage.getItem('music-preference-fixture')){
       localStorage.setItem('wreckage-audio',value);localStorage.setItem('music-preference-fixture','1')
     }
   },preferences)
   await page.addInitScript(session=>localStorage.setItem(`wreckage-session:${session.gameId}`,JSON.stringify(session)),{gameId,playerId,token:'test'})
-  const state={id:gameId,playerId,status:'RUNNING',shieldAvailable:true,placements:[],configuration:{maxPlayers:10},
+  const state=sharedState??{id:gameId,playerId,status:'RUNNING',shieldAvailable:true,placements:[],configuration:{maxPlayers:10},
     players:[{id:playerId,name:'Alice',score:0,crashes:0,visitedCheckpoints:[],capturedCheckpoints:0}],
     vehicles:[{id:'robot',playerId,x:1,y:1,direction:'NORTH',status:'ACTIVE'}],
     board:{width:10,height:10,walls:[],pits:[],obstacles:[],spawnPoints:[],conveyors:[],rotators:[],controlPoints:[],
       checkpoints:[1,2].map(order=>({id:`CP${order}`,order,position:{x:order+1,y:1}}))},round:null,
     continuous:{revision:1,tick:1,serverTime:new Date().toISOString(),nextTick:new Date(Date.now()+2000).toISOString(),intervalMillis:2000,
       queue:[null,null,null,null,null],lastExecutedCommand:'WAIT',activeShieldPlayerIds:[],shieldTicksRemaining:0}}
-  await page.route(`**/games/${gameId}/players/${playerId}`,route=>route.fulfill({json:state}))
+  await page.route(`**/games/${gameId}/players/${playerId}`,route=>{
+    if(connection?.offline){connection.failures++;return route.abort('failed')}
+    return route.fulfill({json:{...state,playerId}})
+  })
   await page.route(`**/games/${gameId}/commands`,route=>{
     const slot=state.continuous.queue.findIndex((value,index)=>index>=2&&value===null)
     if(slot>=0)state.continuous.queue[slot]=route.request().postDataJSON().command
     state.continuous.revision++
-    return route.fulfill({json:state})
+    return route.fulfill({json:{...state,playerId}})
   })
   await page.goto(`/game/${gameId}`)
   await expect(page.getByTestId('game-board')).toBeVisible()
@@ -46,13 +52,14 @@ async function setup(page, preferences) {
 }
 
 const musicState = page => page.evaluate(()=>{
-  const sounds=window.musicHowler?._howls.filter(sound=>String(sound._src).includes('/audio/music/'))??[]
-  return sounds.map(sound=>({playing:sound.playing(),loop:sound.loop(),volume:sound._sounds.length?sound.volume(sound._sounds[0]._id):0,state:sound.state()}))
+  if(!window.musicHowler)throw new Error('The music observer was not attached to the production module')
+  const sounds=window.musicHowler._howls.filter(sound=>String(sound._src).includes('/audio/music/'))
+  return sounds.map(sound=>({file:String(sound._src),playing:sound.playing(),loop:sound.loop(),volume:sound._sounds.length?sound.volume(sound._sounds[0]._id):0,state:sound.state()}))
 })
-async function expectMusic(page, volume) {
+async function expectMusic(page, volume, file) {
   await expect.poll(async()=>{
     const music=await musicState(page)
-    return music.filter(sound=>sound.playing&&sound.loop&&Math.abs(sound.volume-volume)<.0001).length
+    return music.filter(sound=>sound.playing&&sound.loop&&Math.abs(sound.volume-volume)<.0001&&(!file||sound.file.endsWith(file))).length
   }).toBe(1)
 }
 
@@ -74,12 +81,13 @@ test('real music waits for a gesture, loops beyond its end and keeps independent
   expect(await page.evaluate(()=>window.musicStarts[0].loop&&!window.musicStarts[0].musicTestStopped)).toBe(true)
   state.players[0].visitedCheckpoints=['CP1'];state.players[0].capturedCheckpoints=1;state.continuous.revision++
   await expect(page.locator('[data-testid="flag-status"][data-checkpoint-id="CP1"]')).toHaveAttribute('data-state','owned')
-  expect(await page.evaluate(()=>window.musicStarts.length)).toBe(1)
+  await expectMusic(page,.1,'02-pursuit.ogg')
+  expect(await page.evaluate(()=>window.musicStarts.length)).toBe(2)
   await page.getByRole('slider',{name:'Musikvolym',exact:true}).fill('40')
   await expectMusic(page,.2)
   await page.getByRole('slider',{name:'Ljudvolym',exact:true}).fill('25')
   await expectMusic(page,.1)
-  expect(await page.evaluate(()=>window.musicStarts.length)).toBe(1)
+  expect(await page.evaluate(()=>window.musicStarts.length)).toBe(2)
   await page.getByRole('slider',{name:'Musikvolym',exact:true}).fill('0')
   await expect.poll(()=>musicState(page)).toEqual([])
   await page.getByRole('button',{name:'Höger',exact:true}).click()
@@ -206,4 +214,196 @@ test('a running match without available flags stays silent after a trusted gestu
   await page.getByRole('slider',{name:'Musikvolym',exact:true}).click()
   await expect.poll(()=>musicState(page)).toEqual([])
   expect(await page.evaluate(()=>window.musicStarts.length)).toBe(0)
+})
+
+async function fourFlags(page, connection) {
+  const state=await setup(page,undefined,undefined,'local',connection)
+  state.board.checkpoints=[1,2,3,4].map(order=>({id:`CP${order}`,order,position:{x:order+1,y:1}}))
+  state.players.push({id:'other',name:'Bob',score:0,crashes:0,visitedCheckpoints:[],capturedCheckpoints:0})
+  state.continuous.revision++
+  await page.reload();await expect(page.getByTestId('game-board')).toBeVisible()
+  return state
+}
+function captured(state,count) {
+  state.players[0].visitedCheckpoints=Array.from({length:count},(_,i)=>`CP${i+1}`)
+  state.players[0].capturedCheckpoints=count;state.continuous.revision++
+}
+async function assertNoOverlap(page) {
+  const audit=await page.evaluate(()=>window.musicAudit)
+  expect(audit.filter(event=>event.event==='start').every(event=>event.active===1)).toBe(true)
+}
+
+test('both clients follow all four flag phases with sequential fades and unchanged ownership-transfer playback',async({browser})=>{
+  const contexts=[]
+  try{
+    const first=await browser.newContext();contexts.push(first)
+    const alice=await first.newPage();await observeAudio(alice)
+    const state=await fourFlags(alice)
+    const second=await browser.newContext();contexts.push(second)
+    const bob=await second.newPage();await observeAudio(bob);await setup(bob,undefined,state,'other')
+    const pages=[alice,bob]
+    for(const page of pages){
+      await page.getByRole('button',{name:'Framåt',exact:true}).click();await expectMusic(page,.1,'01-awakening.ogg')
+      await page.evaluate(()=>{window.musicSamples=[];window.musicSampleTimer=setInterval(()=>{
+        for(const sound of window.musicHowler._howls.filter(sound=>String(sound._src).includes('/audio/music/'))){
+          if(sound._sounds.length)window.musicSamples.push({file:String(sound._src),volume:sound.volume(sound._sounds[0]._id),playing:sound.playing()})
+        }
+      },10)})
+    }
+    for(const [count,file] of [[1,'02-pursuit.ogg'],[2,'03-conflict.ogg'],[3,'04-reckoning.ogg']]){
+      captured(state,count)
+      for(const page of pages)await expectMusic(page,.1,file)
+    }
+    for(const page of pages){
+      const samples=await page.evaluate(()=>window.musicSamples)
+      expect(samples.some(sample=>sample.file.endsWith('01-awakening.ogg')&&sample.volume>0&&sample.volume<.09)).toBe(true)
+      expect(samples.some(sample=>sample.file.endsWith('02-pursuit.ogg')&&sample.volume>0&&sample.volume<.09)).toBe(true)
+      expect(await page.evaluate(()=>window.musicStarts.length)).toBe(4)
+      await assertNoOverlap(page)
+    }
+    // A new observer joins the already running fourth phase without playing earlier tracks.
+    const third=await browser.newContext();contexts.push(third)
+    const joining=await third.newPage();await observeAudio(joining);await setup(joining,undefined,state,'other')
+    await joining.getByRole('slider',{name:'Musikvolym',exact:true}).click()
+    await expect.poll(async()=>(await musicState(joining)).filter(sound=>sound.playing&&sound.file.endsWith('04-reckoning.ogg')).length).toBe(1)
+    expect(await joining.evaluate(()=>window.musicStarts.length)).toBe(1)
+    state.players[0].visitedCheckpoints=['CP2','CP3'];state.players[0].capturedCheckpoints=2
+    state.players[1].visitedCheckpoints=['CP1'];state.players[1].capturedCheckpoints=1
+    state.continuous.tick++;state.continuous.revision++
+    state.round={state:{number:state.continuous.tick,initialVehicles:state.vehicles,startEvents:[],playback:[{
+      type:'FLAG_TRANSFERRED',sequence:1,checkpointId:'CP1',playerId:'local',sourcePlayerId:'other',vehicleId:'robot',sourceVehicleId:'robot-other',
+      oldPosition:{x:1,y:1},newPosition:{x:1,y:1},oldDirection:'NORTH',newDirection:'NORTH',
+    }]}}
+    for(const page of pages){
+      await expect(page.locator('[data-testid="flag-status"][data-checkpoint-id="CP1"]')).toHaveAttribute('data-owner-id','other')
+      await expectMusic(page,.1,'04-reckoning.ogg')
+      expect(await page.evaluate(()=>window.musicStarts.length)).toBe(4)
+    }
+    state.continuous.revision++;await alice.waitForTimeout(650)
+    expect(await alice.evaluate(()=>window.musicStarts.length)).toBe(4)
+    state.status='FINISHED';state.placements=[{playerId:'local',placement:1,winner:true}];state.continuous.revision++
+    for(const page of [...pages,joining])await expect.poll(()=>musicState(page)).toEqual([])
+  } finally {await Promise.all(contexts.map(context=>context.close()))}
+})
+
+test('rapid captures replace fade-out and fade-in targets without playing skipped tracks',async({page})=>{
+  await observeAudio(page);const state=await fourFlags(page)
+  const requested=[];page.on('request',request=>{if(request.url().includes('/audio/music/'))requested.push(request.url())})
+  await page.getByRole('button',{name:'Framåt',exact:true}).click();await expectMusic(page,.1,'01-awakening.ogg')
+  await page.clock.install();await page.clock.pauseAt(new Date(await page.evaluate(()=>Date.now())+1000))
+  async function advanceUntil(check) {
+    for(let i=0;i<100&&!await check();i++)await page.clock.runFor(20)
+    expect(await check()).toBe(true)
+  }
+  captured(state,1)
+  await page.clock.runFor(500)
+  await expect(page.locator('[data-testid="flag-status"][data-checkpoint-id="CP1"]')).toHaveAttribute('data-state','owned')
+  captured(state,2)
+  await page.getByRole('button',{name:'Höger',exact:true}).click()
+  await advanceUntil(async()=>(await musicState(page)).some(sound=>sound.file.endsWith('03-conflict.ogg')&&sound.playing&&sound.volume>0&&sound.volume<.08))
+  captured(state,3)
+  await page.getByRole('button',{name:'Vänster',exact:true}).click()
+  await advanceUntil(async()=>(await musicState(page)).some(sound=>sound.file.endsWith('04-reckoning.ogg')&&sound.playing&&Math.abs(sound.volume-.1)<.0001))
+  expect(requested.some(url=>url.includes('02-pursuit'))).toBe(false)
+  expect(await page.evaluate(()=>window.musicStarts.map(source=>Math.round(source.buffer.duration*10)))).toEqual([240,160,132])
+  await assertNoOverlap(page)
+})
+
+test('multiple captures in one snapshot select only the latest authoritative phase',async({page})=>{
+  await observeAudio(page);const state=await fourFlags(page)
+  await page.getByRole('button',{name:'Framåt',exact:true}).click();await expectMusic(page,.1,'01-awakening.ogg')
+  captured(state,2)
+  await expectMusic(page,.1,'03-conflict.ogg')
+  expect(await page.evaluate(()=>window.musicStarts.map(source=>source.buffer.duration))).toEqual([24,16])
+  await assertNoOverlap(page)
+})
+
+for(const end of ['finish','leave'])test(`terminal state cancels a pending phase transition (${end})`,async({page})=>{
+  await observeAudio(page);const state=await fourFlags(page)
+  await page.getByRole('button',{name:'Framåt',exact:true}).click();await expectMusic(page,.1,'01-awakening.ogg')
+  await page.clock.install();await page.clock.pauseAt(new Date(await page.evaluate(()=>Date.now())+1000))
+  captured(state,1)
+  await page.clock.runFor(500)
+  await expect(page.locator('[data-testid="flag-status"][data-checkpoint-id="CP1"]')).toHaveAttribute('data-state','owned')
+  state.status=end==='finish'?'FINISHED':'WAITING_FOR_PLAYERS';state.continuous.revision++
+  await page.getByRole('button',{name:'Höger',exact:true}).click()
+  await expect.poll(()=>musicState(page)).toEqual([])
+  await page.clock.runFor(1000)
+  expect(await page.evaluate(()=>window.musicStarts.length)).toBe(1)
+  if(end==='leave')await expect(page.getByTestId('game-lobby')).toBeVisible()
+})
+
+test('a superseded delayed load cannot interrupt the current phase',async({page})=>{
+  await observeAudio(page);const state=await fourFlags(page)
+  let release;const wait=new Promise(resolve=>{release=resolve})
+  await page.route('**/audio/music/02-pursuit.ogg',async route=>{await wait;await route.continue()})
+  try{
+    await page.getByRole('button',{name:'Framåt',exact:true}).click();await expectMusic(page,.1,'01-awakening.ogg')
+    const pending=page.waitForRequest('**/audio/music/02-pursuit.ogg');captured(state,1);await pending
+    captured(state,2);await page.getByRole('button',{name:'Höger',exact:true}).click()
+    await expectMusic(page,.1,'03-conflict.ogg')
+    release();await page.waitForTimeout(500)
+    expect(await page.evaluate(()=>window.musicStarts.map(source=>source.buffer.duration))).toEqual([24,16])
+    await assertNoOverlap(page)
+  } finally {release()}
+})
+
+test('failed later music is silent while commands and subsequent valid phases keep working',async({page})=>{
+  await observeAudio(page);const state=await fourFlags(page)
+  await page.route('**/audio/music/02-pursuit.ogg',route=>route.fulfill({status:404,body:'missing'}))
+  await page.getByRole('button',{name:'Framåt',exact:true}).click();await expectMusic(page,.1,'01-awakening.ogg')
+  captured(state,1)
+  await expect(page.locator('[data-testid="flag-status"][data-checkpoint-id="CP1"]')).toHaveAttribute('data-state','owned')
+  await expect.poll(()=>musicState(page)).toEqual([])
+  await page.getByRole('button',{name:'Höger',exact:true}).click()
+  await expect(page.getByTestId('slot-4')).toContainText('TURN_RIGHT')
+  captured(state,2);await expectMusic(page,.1,'03-conflict.ogg')
+  await assertNoOverlap(page)
+})
+
+test('direct loading and recovery use the current phase without restarting unchanged music',async({page})=>{
+  await observeAudio(page);const connection={offline:false,failures:0},state=await fourFlags(page,connection)
+  captured(state,2);await page.reload();await expect(page.getByTestId('game-board')).toBeVisible()
+  await page.getByRole('button',{name:'Framåt',exact:true}).click();await expectMusic(page,.1,'03-conflict.ogg')
+  connection.offline=true;await expect.poll(()=>connection.failures).toBeGreaterThan(0)
+  connection.offline=false;await page.waitForTimeout(650)
+  await expectMusic(page,.1,'03-conflict.ogg');expect(await page.evaluate(()=>window.musicStarts.length)).toBe(1)
+  connection.offline=true;const failures=connection.failures
+  await expect.poll(()=>connection.failures).toBeGreaterThan(failures)
+  captured(state,3);connection.offline=false
+  await expectMusic(page,.1,'04-reckoning.ogg')
+  expect(await page.evaluate(()=>window.musicStarts.length)).toBe(2)
+  await assertNoOverlap(page)
+})
+
+test('a delayed real browser unlock starts only the latest authoritative phase',async({page})=>{
+  await observeAudio(page);const state=await fourFlags(page)
+  await page.evaluate(async()=>{
+    const context=window.musicHowler.ctx
+    await context.suspend()
+    const resume=context.resume.bind(context),pending=[]
+    context.resume=()=>new Promise(resolve=>pending.push(resolve))
+    window.releaseMusicContext=async()=>{await resume();context.resume=resume;pending.forEach(resolve=>resolve())}
+  })
+  await page.getByRole('button',{name:'Framåt',exact:true}).click()
+  captured(state,2)
+  await expect.poll(async()=>(await musicState(page)).some(sound=>sound.file.endsWith('03-conflict.ogg')&&sound.state==='loaded')).toBe(true)
+  expect(await page.evaluate(()=>window.musicStarts.length)).toBe(0)
+  await page.evaluate(()=>window.releaseMusicContext())
+  await expectMusic(page,.1,'03-conflict.ogg')
+  expect(await page.evaluate(()=>window.musicStarts.map(source=>source.buffer.duration))).toEqual([16])
+  await assertNoOverlap(page)
+})
+
+test('HTML5 phase transitions remain sequential and respect controls during fades',async({page})=>{
+  await observeAudio(page,true);const state=await fourFlags(page)
+  await page.getByRole('button',{name:'Framåt',exact:true}).click();await expectMusic(page,.1,'01-awakening.ogg')
+  await page.evaluate(()=>{window.htmlMusicCounts=[];setInterval(()=>window.htmlMusicCounts.push(window.musicHowler._howls.filter(sound=>String(sound._src).includes('/audio/music/')&&sound.playing()&&sound._sounds[0]?._node.volume>0).length),10)})
+  captured(state,1)
+  await expect(page.locator('[data-testid="flag-status"][data-checkpoint-id="CP1"]')).toHaveAttribute('data-state','owned')
+  await page.getByRole('slider',{name:'Musikvolym',exact:true}).fill('40')
+  await expectMusic(page,.2,'02-pursuit.ogg')
+  captured(state,3);await expectMusic(page,.2,'04-reckoning.ogg')
+  expect(await page.evaluate(()=>Math.max(...window.htmlMusicCounts))).toBeLessThanOrEqual(1)
+  state.status='FINISHED';state.continuous.revision++;await expect.poll(()=>musicState(page)).toEqual([])
 })
