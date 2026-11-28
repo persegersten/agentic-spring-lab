@@ -3,7 +3,7 @@ import { flagOwnership } from '../components/flagOwnership'
 
 export const loopMusicFiles = {
   1: '/audio/music/echobrainz-8bit-warriors-626111.mp3',
-  2: 'djartmusic-the-return-of-the-8-bit-era-301292.mp3',
+  2: '/audio/music/djartmusic-the-return-of-the-8-bit-era-301292.mp3',
   3: '/audio/music/monume-8-bit-retro-629800.mp3',
   4: '/audio/music/moodmode-game-8-bit-on-278083.mp3',
 } as const
