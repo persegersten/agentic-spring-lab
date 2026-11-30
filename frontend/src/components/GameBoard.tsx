@@ -38,8 +38,8 @@ function Recoil({ impactId, animate, children }: { impactId?: string; animate: b
  }, [impactId, animate, reducedMotion, controls])
  return <motion.span className="vehicle-recoil" initial={false} animate={controls} data-impact={impactId ? 'true' : 'false'}>{children}</motion.span>
 }
-const RobotVehicle = memo(function RobotVehicle({ vehicle: v, board, name, own, shield, impactId, spins, rotations, animate, duration, legacySpin, activated, respawn }: {
- vehicle: Vehicle; board: Board; name: string; own: boolean; shield: boolean; impactId?: string;
+const RobotVehicle = memo(function RobotVehicle({ vehicle: v, board, name, own, shield, winning, impactId, spins, rotations, animate, duration, legacySpin, activated, respawn }: {
+ vehicle: Vehicle; board: Board; name: string; own: boolean; shield: boolean; winning: boolean; impactId?: string;
  spins: number; rotations: number; animate: boolean; duration: number; legacySpin: boolean; activated: boolean; respawn?: VisualEffect
 }) {
  const x = usePresentationTween(`${v.x * 100}%`, animate, duration)
@@ -47,14 +47,15 @@ const RobotVehicle = memo(function RobotVehicle({ vehicle: v, board, name, own, 
  const rotate = usePresentationTween(rotations * 360, animate, Math.min(.45, duration * 2))
  return <motion.div className={`vehicle${own ? ' own-vehicle' : ''}${shield ? ' shield-effect' : ''}`} role="gridcell"
    aria-label={`${name} på position ${v.x}, ${v.y}, riktning ${v.direction}`} data-testid="player-vehicle"
+   data-winning={winning ? 'true' : undefined}
    data-respawning={respawn ? (respawn.motion ? 'on' : 'static') : undefined} data-player-id={v.playerId} data-player-name={name} data-x={v.x} data-y={v.y} data-direction={v.direction} data-status={v.status}
    style={{ x, y, width: `${100/board.width}%`, height: `${100/board.height}%` }}>
-   <Recoil impactId={impactId} animate={animate}>
+   <span className="vehicle-celebration"><Recoil impactId={impactId} animate={animate}>
      <motion.span className={`vehicle-spin${legacySpin ? ' legacy-laser-spin' : ''}`} data-testid="vehicle-spin"
        data-spin-count={spins} data-rotation={rotations * 360} style={{ rotate }}>
        <VehicleDirection direction={v.direction} animate={animate} duration={duration}/>
      </motion.span>
-   </Recoil>
+   </Recoil></span>
    {activated && <span className="ability-badge" data-testid="shield-effect">Shield</span>}
    <small>{name}</small>
  </motion.div>
@@ -70,7 +71,7 @@ const StaticBoard = memo(function StaticBoard({board, flags, activatingFlagId}: 
   {(board.controlPoints ?? []).map(p=><div className="control-point" aria-label={`Control point at ${p.x}, ${p.y}`} data-testid="board-control-point" data-x={p.x} data-y={p.y} key={`${p.x}-${p.y}`} style={{left:`${p.x/board.width*100}%`,top:`${(board.height-1-p.y)/board.height*100}%`,width:`${100/board.width}%`,height:`${100/board.height}%`}} />)}
  </>
 })
-export const GameBoard = memo(function GameBoard({board,vehicles,players,currentPlayerId,playbackEvent,laserEvents,laserSpins={},laserRotations=laserSpins,activeShieldPlayerIds=[],effects,activatingFlagId,shake,animate=true,duration=.2}:{board:Board;vehicles:Vehicle[];players:Player[];currentPlayerId:string;playbackEvent?:RoundEvent;laserEvents?:RoundEvent[];laserSpins?:Record<string,number>;laserRotations?:Record<string,number>;activeShieldPlayerIds?:string[];effects?:VisualEffect[];activatingFlagId?:string;shake?:ShakeCue;animate?:boolean;duration?:number}){
+export const GameBoard = memo(function GameBoard({board,vehicles,players,currentPlayerId,winningPlayerIds=[],playbackEvent,laserEvents,laserSpins={},laserRotations=laserSpins,activeShieldPlayerIds=[],effects,activatingFlagId,shake,animate=true,duration=.2}:{board:Board;vehicles:Vehicle[];players:Player[];currentPlayerId:string;winningPlayerIds?:string[];playbackEvent?:RoundEvent;laserEvents?:RoundEvent[];laserSpins?:Record<string,number>;laserRotations?:Record<string,number>;activeShieldPlayerIds?:string[];effects?:VisualEffect[];activatingFlagId?:string;shake?:ShakeCue;animate?:boolean;duration?:number}){
  const boardElement = useRef<HTMLDivElement>(null)
  const reducedMotion = useReducedMotionPreference()
  const names=Object.fromEntries(players.map(p=>[p.id,p.name]));
@@ -90,6 +91,7 @@ export const GameBoard = memo(function GameBoard({board,vehicles,players,current
   <LaserEffects board={board} events={visualEffects}/>
   <BoardEffects board={board} events={visualEffects}/>
   {vehicles.map(v=><RobotVehicle key={v.id} vehicle={v} board={board} name={names[v.playerId]} own={v.playerId===currentPlayerId}
+    winning={winningPlayerIds.includes(v.playerId)}
     shield={v.id===shieldVehicleId||activeShieldPlayerIds.includes(v.playerId)} activated={v.id===shieldVehicleId}
     respawn={visualEffects.find(item=>item.kind==='respawn'&&item.event.vehicleId===v.id)}
     impactId={visualEffects.find(item=>item.event.vehicleId===v.id&&isImpact(item.event))?.id}

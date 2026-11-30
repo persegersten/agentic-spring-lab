@@ -620,3 +620,147 @@ for(const end of ['recover','leave'])test(`pending settled victory is discarded 
   await page.clock.runFor(1600)
   expect(await finishEffects(page)).toEqual([])
 })
+
+async function celebrationGame(page,connection) {
+  const state=await fourFlags(page,connection)
+  state.players.push({id:'loser',name:'Charlie',score:0,crashes:0,visitedCheckpoints:[],capturedCheckpoints:0})
+  state.vehicles.push({id:'robot-other',playerId:'other',x:5,y:3,direction:'EAST',status:'ACTIVE'},
+    {id:'robot-loser',playerId:'loser',x:8,y:6,direction:'SOUTH',status:'ACTIVE'})
+  state.continuous.revision++
+  await page.reload();await expect(page.getByTestId('player-vehicle')).toHaveCount(3)
+  return state
+}
+const winningRobots = page => page.locator('[data-testid="player-vehicle"][data-winning="true"]')
+async function pulseSamples(page,duration=2200) {
+  return page.evaluate(duration=>new Promise(resolve=>{
+    const frames=[],started=performance.now()
+    function sample(){
+      const robots=[...document.querySelectorAll('[data-testid="player-vehicle"]')]
+      frames.push(robots.map(robot=>{
+        const visual=robot.querySelector('.vehicle-celebration'),cell=robot.getBoundingClientRect(),box=visual.getBoundingClientRect()
+        const transform=getComputedStyle(visual).transform
+        return {player:robot.dataset.playerId,scale:transform==='none'?1:new DOMMatrixReadOnly(transform).a,
+          dx:(box.x+box.width/2)-(cell.x+cell.width/2),dy:(box.y+box.height/2)-(cell.y+cell.height/2)}
+      }))
+      if(performance.now()-started<duration)requestAnimationFrame(sample);else resolve(frames)
+    }
+    requestAnimationFrame(sample)
+  }),duration)
+}
+
+// These checks exercise the existing live board, production animation CSS and real audio.
+test('winning robots wait for final playback then pulse continuously without changing cells or losing robots',async({page})=>{
+  await observeAudio(page);const state=await celebrationGame(page)
+  await page.getByRole('slider',{name:'Musikvolym',exact:true}).press('Shift');await expectMusic(page,.1)
+  const winner=page.locator('[data-player-id="local"][data-testid="player-vehicle"]')
+  const before=await winner.boundingBox()
+  const losing=page.locator('[data-player-id="loser"][data-testid="player-vehicle"]')
+  const losingBefore=await losing.boundingBox()
+  finishWithPlayback(state)
+  await expect(page.locator('h1 span')).toHaveText('Avslutar')
+  await expect(winningRobots(page)).toHaveCount(0)
+  await expect(page.locator('h1 span')).toHaveText('Slut')
+  await expect(winningRobots(page)).toHaveCount(1)
+  await expect(winner).toHaveAttribute('data-x','2')
+  await expect.poll(()=>finishEffects(page)).toEqual([650])
+  const frames=await pulseSamples(page)
+  const scales=frames.map(frame=>frame.find(robot=>robot.player==='local').scale)
+  expect(Math.min(...scales)).toBeCloseTo(1.15,2);expect(Math.max(...scales)).toBeCloseTo(1.25,2)
+  expect(scales.filter((value,index)=>index>0&&Math.abs(value-scales[index-1])>.001).length).toBeGreaterThan(40)
+  for(const frame of frames)for(const robot of frame){
+    expect(Math.abs(robot.dx)).toBeLessThan(.1);expect(Math.abs(robot.dy)).toBeLessThan(.1)
+    if(robot.player!=='local')expect(robot.scale).toBe(1)
+  }
+  const after=await winner.boundingBox()
+  expect(after.width).toBeCloseTo(before.width,2);expect(after.height).toBeCloseTo(before.height,2)
+  expect(await losing.boundingBox()).toEqual(losingBefore)
+  await expect(winner.locator('.vehicle-direction')).toHaveAttribute('data-rotation','0')
+  expect(await finishEffects(page)).toEqual([650])
+})
+
+test('shared winning robots pulse together across snapshots and fit existing portrait and landscape presentation',async({page})=>{
+  await observeAudio(page);const state=await celebrationGame(page)
+  finish(state,true)
+  await expect(winningRobots(page)).toHaveCount(2)
+  const frames=await pulseSamples(page,1200)
+  for(const frame of frames){
+    expect(frame.find(robot=>robot.player==='local').scale).toBeCloseTo(frame.find(robot=>robot.player==='other').scale,3)
+    expect(frame.find(robot=>robot.player==='loser').scale).toBe(1)
+  }
+  await expect(page.locator('[data-player-id="other"] .vehicle-direction')).toHaveAttribute('data-rotation','90')
+  await page.evaluate(()=>window.originalWinnerAnimation=document.querySelector('[data-winning="true"] .vehicle-celebration').getAnimations()[0])
+  state.continuous.revision++;await page.waitForTimeout(700)
+  expect(await page.evaluate(()=>document.querySelector('[data-winning="true"] .vehicle-celebration').getAnimations()[0]===window.originalWinnerAnimation)).toBe(true)
+  for(const viewport of [{width:1280,height:720},{width:320,height:568},{width:568,height:320}]){
+    await page.setViewportSize(viewport)
+    await expect(page.getByTestId('game-board')).toBeInViewport({ratio:1})
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true)
+    await page.screenshot({path:`/tmp/wreckage-celebration-${viewport.width}x${viewport.height}.png`})
+  }
+})
+
+for(const mode of ['reload','recovery'])test(`historical winning robot highlighting appears immediately without audio (${mode})`,async({page})=>{
+  await observeAudio(page);const connection={offline:false,failures:0},state=await celebrationGame(page,connection)
+  if(mode==='recovery'){
+    await page.getByRole('slider',{name:'Musikvolym',exact:true}).press('Shift');await expectMusic(page,.1)
+    connection.offline=true;await expect.poll(()=>connection.failures).toBeGreaterThan(0)
+  }
+  finishWithPlayback(state)
+  if(mode==='reload')await page.reload();else connection.offline=false
+  await expect(winningRobots(page)).toHaveCount(1)
+  await expect(page.locator('h1 span')).toHaveText('Slut')
+  await expect(page.locator('.tick-board')).toHaveClass(/timeline-snap/)
+  expect(await finishEffects(page)).toEqual([])
+  await page.getByRole('slider',{name:'Musikvolym',exact:true}).press('Shift');await page.waitForTimeout(600)
+  expect(await finishEffects(page)).toEqual([])
+})
+
+test('reduced motion shows static 120 percent winners and reacts to preference changes without replaying audio',async({page})=>{
+  await page.emulateMedia({reducedMotion:'reduce'})
+  await observeAudio(page);const state=await celebrationGame(page)
+  finish(state,true);await page.reload()
+  await expect(winningRobots(page)).toHaveCount(2)
+  const staticFrames=await pulseSamples(page,600)
+  for(const frame of staticFrames)for(const robot of frame)expect(robot.scale).toBeCloseTo(robot.player==='loser'?1:1.2,4)
+  expect(await winningRobots(page).first().locator('.vehicle-celebration').evaluate(el=>el.getAnimations().length)).toBe(0)
+  await page.emulateMedia({reducedMotion:'no-preference'})
+  const moving=await pulseSamples(page,1100)
+  expect(Math.max(...moving.map(frame=>frame[0].scale))-Math.min(...moving.map(frame=>frame[0].scale))).toBeGreaterThan(.09)
+  await page.emulateMedia({reducedMotion:'reduce'})
+  for(const frame of await pulseSamples(page,400))expect(frame[0].scale).toBeCloseTo(1.2,4)
+  expect(await finishEffects(page)).toEqual([])
+})
+
+for(const mode of ['winnerless','absent'])test(`only currently rendered authoritative winners can be enlarged (${mode})`,async({page})=>{
+  await observeAudio(page);const state=await celebrationGame(page)
+  // Winning placements alone must not celebrate a still-running match.
+  state.placements=[{playerId:'local',placement:1,winner:true}];state.continuous.revision++
+  await page.waitForTimeout(650);await expect(winningRobots(page)).toHaveCount(0)
+  if(mode==='absent')state.vehicles=state.vehicles.filter(vehicle=>vehicle.playerId!=='local')
+  else state.placements=[]
+  state.status='FINISHED';state.continuous.revision++
+  await expect(page.locator('h1 span')).toHaveText('Slut')
+  await expect(winningRobots(page)).toHaveCount(0)
+  await expect(page.getByTestId('player-vehicle')).toHaveCount(mode==='absent'?2:3)
+  for(const frame of await pulseSamples(page,300))for(const robot of frame)expect(robot.scale).toBe(1)
+})
+
+for(const end of ['leave','change-match'])test(`winner animation is retired on ${end}`,async({page})=>{
+  await observeAudio(page);const state=await celebrationGame(page)
+  finish(state);await expect(winningRobots(page)).toHaveCount(1)
+  await page.evaluate(()=>{
+    window.retiredWinner=document.querySelector('[data-winning="true"] .vehicle-celebration')
+    window.retiredWinnerAnimation=window.retiredWinner.getAnimations()[0]
+  })
+  if(end==='leave'){
+    state.status='WAITING_FOR_PLAYERS';state.continuous.revision++
+    await expect(page.getByTestId('game-lobby')).toBeVisible()
+  } else {
+    // Deterministic identity replacement exercises reuse of the same robot IDs in another match.
+    state.id='10000000-0000-0000-0000-000000000078';state.status='RUNNING';state.placements=[];state.continuous.revision=1
+    await expect(page.locator('h1 span')).toHaveText('Spelar')
+    await expect(page.getByTestId('player-vehicle')).toHaveCount(3)
+  }
+  await expect(winningRobots(page)).toHaveCount(0)
+  await expect.poll(()=>page.evaluate(()=>({connected:window.retiredWinner.isConnected,state:window.retiredWinnerAnimation.playState}))).toEqual({connected:false,state:'idle'})
+})

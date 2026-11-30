@@ -151,7 +151,8 @@ independently of whether the final tick animates. An eligible live finish waits
 for visual playback to settle before offering exactly one effect to the existing
 audio controller. Muted, zero-volume, locked, unavailable or suppressed effects
 are consumed without retries. Recovery, hiding the page or leaving during pending
-final playback discards that opportunity. No winning-robot animation is included.
+final playback discards that opportunity. Winning-robot animation was added
+separately in celebration slice 2 below.
 
 Browser verification uses deterministic API-response fixtures with real Chromium
 and production Howler audio. Separate winner and non-winner contexts cover single
@@ -186,6 +187,58 @@ Automated checks validate cue dispatch, voice policy, readiness/failure handling
 asset integrity and real Chromium Web Audio starts. Manual listening in Firefox,
 Safari and on mobile hardware remains part of audio release review; those checks
 are needed to assess timbre, fatigue, speaker balance and device-specific unlocking.
+
+## Winning robot celebration — slice 2
+
+Once a finished match's final visual playback has settled, authoritative winning
+placements highlight only their currently rendered robots. Historical finished
+loads and recovery show the highlight immediately without replaying finish audio.
+Winnerless matches and absent winning robots add no celebration visuals.
+
+The robot artwork scales about its cell centre, starting at 120% and continuously
+pulsing through 115–125% on a smooth 1,000 ms CSS cycle. Shared winners start
+together. A separate visual wrapper composes this scale with the existing
+movement, direction, laser-spin and recoil transforms. Cell geometry, labels,
+neighbouring robots, board layout and game state remain unchanged. Existing
+overlap and board-edge clipping remain acceptable.
+
+Reduced-motion preferences use static 120% enlargement, including when changed
+while a celebration is active. Ordinary snapshots retain the current animation.
+Leaving the game removes it; changing match identity remounts the board so no
+previous winner animation survives into another match. No animation callback
+updates gameplay state. Sound-effect and background-music behavior are unchanged.
+
+All nine focused rendering checks passed using deterministic API-response
+fixtures in real Chromium. Frame samples spanning multiple pulse cycles confirmed
+the scale range, fixed centres, synchronized shared winners and unchanged losing
+robots. Additional checks cover final-playback timing, historical reload and
+recovery without audio, reduced-motion changes, absent robots and cleanup on
+navigation or match replacement.
+
+`npm --prefix frontend run build` and `npm --prefix frontend run lint` passed.
+The broader selected run passed 127 of 128 checks. During the interrupted run,
+one test timed out loading its initial game page before reaching any animation
+assertions; it had passed in the focused run. The selected regressions include
+slice 1 audio, music lifecycle, presentation and responsive-layout coverage.
+Older browser phase checks tied to removed OGG files remain outside this selection.
+The timed-out case then passed three consecutive reruns (3 passed in 38.4 s),
+without any source or test changes.
+
+Commands used with this workspace session's frontend-only fixture runner:
+
+```sh
+npm --prefix acceptance-tests test -- --config=/tmp/wreckage-celebration-slice2.config.mjs --grep 'winning robots wait|shared winning robots|historical winning robot|reduced motion shows static|only currently rendered|winner animation is retired'
+npm --prefix acceptance-tests test -- --config=/tmp/wreckage-celebration-slice2.config.mjs --grep 'audio-policy.spec|presentation-model.spec|music-policy.spec|game-feel.spec|live triumph plays once|blocked live triumph|finish learned|pending triumph|real HTML5 triumph|browser autoplay suspension|shared victory waits|winnerless live finish|pending settled victory|music preferences|blocked preference storage|real HTML5 music loops|music controls remain|running match without|everything fits 320×568|everything fits 568×320|winning robots wait|shared winning robots|historical winning robot|reduced motion shows static|only currently rendered|winner animation is retired'
+npm --prefix acceptance-tests test -- --config=/tmp/wreckage-celebration-slice2.config.mjs --grep 'winning robots wait' --repeat-each=3
+```
+
+A focused visual inspection of screenshots at 1280×720, 320×568 and 568×320 found
+the enlarged winners in the existing board presentation without page overflow.
+Workspace-session screenshots are `/tmp/wreckage-celebration-1280x720.png`,
+`/tmp/wreckage-celebration-320x568.png` and
+`/tmp/wreckage-celebration-568x320.png`. Animation continuity was checked through
+browser frame samples; physical-device viewing and human audio listening remain
+unverified.
 
 ## Background music
 
