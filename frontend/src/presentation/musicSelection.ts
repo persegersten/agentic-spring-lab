@@ -2,9 +2,9 @@ import type { PlayerGame } from '../types/game'
 import { flagOwnership } from '../components/flagOwnership'
 
 export const loopMusicFiles = {
-  1: '/audio/music/ElevenLabs_Continuous_industrial_factory_ambience,_heavy_machinery_running_in_the_background,_deep_mechanical_h.mp3',
-  2: '/audio/music/ElevenLabs__Distant_construction_site_ambience,_soft_idling_of_heavy_machinery,_low_hum_of_diesel_engines,_gent.mp3',
-  3: '/audio/music/ElevenLabs_Continuous_industrial_factory_ambience,_heavy_machinery_running_in_the_background,_deep_mechanical_h.mp3',
+  1: '/audio/music/ElevenLabs_Industrial_factory_background_ambiance_Constant_low_hum_of_heavy_machines_Metallic_clanks,_hissing.mp3',
+  2: '/audio/music/ElevenLabs_Industrial_factory_background_ambiance_Constant_low_hum_of_heavy_machines_Metallic_clanks,_hissing.mp3',
+  3: '/audio/music/ElevenLabs_Industrial_factory_background_ambiance_Constant_low_hum_of_heavy_machines_Metallic_clanks,_hissing.mp3',
   4: '/audio/music/ElevenLabs_Industrial_factory_background_ambiance_Constant_low_hum_of_heavy_machines_Metallic_clanks,_hissing.mp3',
 } as const
 export type LoopMusicTrack = keyof typeof loopMusicFiles
