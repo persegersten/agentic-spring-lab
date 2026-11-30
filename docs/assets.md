@@ -240,6 +240,33 @@ Workspace-session screenshots are `/tmp/wreckage-celebration-1280x720.png`,
 browser frame samples; physical-device viewing and human audio listening remain
 unverified.
 
+### Slice 2 re-verification — 2026-11-30
+
+Slice 2 was already implemented in commit `4e16bfa`; inspection against
+`docs/plans/slices.md` found no additional implementation changes necessary.
+Frontend production build and lint passed again. All 128 selected checks passed
+in four single-worker batches: nine winner rendering/lifecycle checks, 62
+audio/music/presentation-policy and portrait/landscape responsive checks, 32
+game-feel checks, and 25 finish-audio/music browser regressions.
+
+Initial combined attempts were interrupted or unreliable: the single-worker run
+terminated before completion, and the four-worker run had three timing-sensitive
+failures before losing its reused Vite server, causing connection-refused
+failures in the remaining browser checks (76 passed, 52 failed). The successful
+batches used a fresh dedicated Vite server on port 15173 for each invocation,
+with `reuseExistingServer: false`; no production code or assertions were changed.
+The temporary runner is `/tmp/wreckage-celebration-recheck.config.mjs`, using the
+same test selection as above, split into the four groups to bound each run.
+
+The focused visual pass inspected newly generated screenshots at 1280×720,
+320×568 and 568×320: shared winners stay within the existing board presentation,
+with their direction and surrounding layout preserved. Browser frame samples
+verify pulse continuity and centering; reduced-motion, historical reload,
+recovery, winnerless/absent robots and teardown checks all passed. These checks
+use deterministic API-response fixtures, not a manually played backend match.
+Interactive manual play, physical-device viewing and human listening were
+unavailable; screenshot inspection and automated playback are the evidence here.
+
 ## Background music
 
 Running matches loop the track selected from current authoritative flag availability.
