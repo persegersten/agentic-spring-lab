@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test'
+import { triumphMusicFile } from '../frontend/src/presentation/musicSelection.ts'
 
 async function observeAudio(page, html5 = false) {
   await page.addInitScript(html5 => {
@@ -409,14 +410,14 @@ test('HTML5 phase transitions remain sequential and respect controls during fade
 })
 
 async function expectTriumph(page,volume=.1) {
-  await expect.poll(async()=>(await musicState(page)).filter(sound=>sound.file.endsWith('05-triumph.ogg')&&sound.playing&&!sound.loop&&Math.abs(sound.volume-volume)<.0001).length).toBe(1)
+  await expect.poll(async()=>(await musicState(page)).filter(sound=>sound.file.endsWith(triumphMusicFile)&&sound.playing&&!sound.loop&&Math.abs(sound.volume-volume)<.0001).length).toBe(1)
 }
 function finish(state,shared=false) {
   state.status='FINISHED';state.placements=[{playerId:'local',placement:1,winner:true},
     {playerId:'other',placement:shared?1:2,winner:shared}];state.continuous.revision++
 }
 
-for(const shared of [false,true])test(`live triumph plays once for winner and other observer; original effect recipients remain intact (shared=${shared})`,async({browser})=>{
+for(const shared of [false,true])test(`live triumph plays once for winner and other observer; all observers receive victory instead of completion (shared=${shared})`,async({browser})=>{
   test.setTimeout(60000)
   const contexts=[]
   try{
@@ -430,23 +431,30 @@ for(const shared of [false,true])test(`live triumph plays once for winner and ot
     finish(state,shared)
     for(const page of [alice,bob]){
       await expectTriumph(page);await assertNoOverlap(page)
-      // The pre-existing victory cue lasts 650 ms; non-winners receive the 400 ms completion cue.
-      const winner=page===alice||shared
-      await expect.poll(()=>page.evaluate(()=>window.effectStarts.map(source=>Math.round(source.buffer.duration*1000)))).toContain(winner?650:400)
+      // Every observer now receives the existing 650 ms victory effect, never the 400 ms completion effect.
+      await expect.poll(()=>finishEffects(page)).toEqual([650])
     }
-    // Let the unmodified 14.77-second asset reach its natural end once.
-    await expect.poll(()=>musicState(alice),{timeout:20000}).toEqual([])
+    // Seek the configured, unmodified asset near its end to exercise actual end cleanup.
+    const startsAtEnd=new Map()
+    for(const page of [alice,bob]){
+      await page.evaluate(file=>{const sound=window.musicHowler._howls.find(sound=>String(sound._src).endsWith(file));sound.seek(sound.duration()-.2,sound._sounds[0]._id)},triumphMusicFile)
+      await expect.poll(()=>musicState(page)).toEqual([])
+      startsAtEnd.set(page,await page.evaluate(()=>window.musicStarts.filter(source=>!source.loop).length))
+    }
+    await expect.poll(()=>musicState(alice)).toEqual([])
     await expect.poll(()=>musicState(bob)).toEqual([])
     state.continuous.revision++
     for(const page of [alice,bob]){
       await page.getByRole('slider',{name:'Musikvolym',exact:true}).fill('35')
       await page.getByRole('button',{name:'Stäng av ljud'}).click();await page.getByRole('button',{name:'Slå på ljud'}).click()
       await page.waitForTimeout(600)
-      expect(await page.evaluate(()=>window.musicStarts.filter(source=>!source.loop).length)).toBe(1)
+      expect(await page.evaluate(()=>window.musicStarts.filter(source=>!source.loop).length)).toBe(startsAtEnd.get(page))
+      expect(await finishEffects(page)).toEqual([650])
       expect(await musicState(page)).toEqual([])
       await page.reload();await page.getByRole('slider',{name:'Musikvolym',exact:true}).press('Shift')
       await page.waitForTimeout(600);expect(await musicState(page)).toEqual([])
       expect(await page.evaluate(()=>window.musicStarts.length)).toBe(0)
+      expect(await finishEffects(page)).toEqual([])
     }
   } finally {await Promise.all(contexts.map(context=>context.close()))}
 })
@@ -468,6 +476,7 @@ for(const blocked of ['mute','master','music','gesture'])test(`blocked live triu
   await page.waitForTimeout(800)
   expect(await musicState(page)).toEqual([])
   expect(await page.evaluate(()=>window.musicStarts.some(source=>!source.loop))).toBe(false)
+  expect(await finishEffects(page)).toEqual(blocked==='music'?[650]:[])
 })
 
 test('a finish learned through recovery stays silent after reconnect and later gestures',async({page})=>{
@@ -478,15 +487,16 @@ test('a finish learned through recovery stays silent after reconnect and later g
   await expect.poll(()=>musicState(page)).toEqual([])
   await page.getByRole('slider',{name:'Musikvolym',exact:true}).fill('35');await page.waitForTimeout(700)
   expect(await page.evaluate(()=>window.musicStarts.some(source=>!source.loop))).toBe(false)
+  expect(await finishEffects(page)).toEqual([])
 })
 
 for(const end of ['mute','leave','failure'])test(`pending triumph cannot start after cancellation or retry after failure (${end})`,async({page})=>{
   await observeAudio(page);const state=await fourFlags(page)
   let release;const wait=new Promise(resolve=>{release=resolve})
-  await page.route('**/audio/music/05-triumph.ogg',async route=>{await wait;if(end==='failure')await route.fulfill({status:404,body:'missing'});else await route.continue()})
+  await page.route(`**${triumphMusicFile}`,async route=>{await wait;if(end==='failure')await route.fulfill({status:404,body:'missing'});else await route.continue()})
   try{
     await page.getByRole('slider',{name:'Musikvolym',exact:true}).press('Shift');await expectMusic(page,.1)
-    const pending=page.waitForRequest('**/audio/music/05-triumph.ogg');finish(state);await pending
+    const pending=page.waitForRequest(`**${triumphMusicFile}`);finish(state);await pending
     if(end==='mute')await page.getByRole('button',{name:'Stäng av ljud'}).click()
     if(end==='leave')await page.goto('/')
     release();await page.waitForTimeout(700)
@@ -519,7 +529,7 @@ test('real HTML5 triumph is non-looping and cannot restart after its end',async(
   await observeAudio(page,true);const state=await fourFlags(page)
   await page.getByRole('slider',{name:'Musikvolym',exact:true}).press('Shift');await expectMusic(page,.1)
   finish(state);await expectTriumph(page)
-  await page.evaluate(()=>{const sound=window.musicHowler._howls.find(sound=>String(sound._src).includes('05-triumph'));sound.seek(sound.duration()-.2,sound._sounds[0]._id)})
+  await page.evaluate(file=>{const sound=window.musicHowler._howls.find(sound=>String(sound._src).endsWith(file));sound.seek(sound.duration()-.2,sound._sounds[0]._id)},triumphMusicFile)
   await expect.poll(()=>musicState(page)).toEqual([])
   await page.getByRole('slider',{name:'Musikvolym',exact:true}).fill('35');await page.waitForTimeout(500)
   expect(await musicState(page)).toEqual([])
@@ -539,4 +549,74 @@ test('browser autoplay suspension at the live finish consumes triumph before a d
   await page.getByRole('slider',{name:'Musikvolym',exact:true}).press('Shift');await page.waitForTimeout(700)
   expect(await musicState(page)).toEqual([])
   expect(await page.evaluate(()=>window.musicStarts.some(source=>!source.loop))).toBe(false)
+  expect(await finishEffects(page)).toEqual([])
+})
+
+
+const finishEffects = page => page.evaluate(()=>window.effectStarts.map(source=>Math.round(source.buffer.duration*1000)).filter(duration=>duration===650||duration===400))
+
+function finishWithPlayback(state) {
+  const initialVehicles=structuredClone(state.vehicles)
+  state.continuous.tick++
+  state.round={state:{number:state.continuous.tick,initialVehicles,startEvents:[],playback:[{
+    type:'MOVE',sequence:1,playerId:'local',vehicleId:'robot',oldPosition:{x:1,y:1},newPosition:{x:2,y:1},oldDirection:'NORTH',newDirection:'NORTH',
+  }]}}
+  state.vehicles[0].x=2
+  finish(state)
+}
+
+test('shared victory waits for final visual playback while triumph keeps its original timing',async({page})=>{
+  await observeAudio(page);const state=await fourFlags(page)
+  await page.getByRole('slider',{name:'Musikvolym',exact:true}).press('Shift');await expectMusic(page,.1)
+  // Capture the DOM state at each real native audio start, without replacing either audio channel.
+  await page.evaluate(()=>{
+    window.finishAudioFrames=[]
+    const start=AudioBufferSourceNode.prototype.start
+    AudioBufferSourceNode.prototype.start=function(...args){
+      if(this.buffer?.duration>1||Math.abs((this.buffer?.duration??0)-.65)<.001){
+        window.finishAudioFrames.push({duration:this.buffer.duration,heading:document.querySelector('h1 span')?.textContent})
+      }
+      return start.apply(this,args)
+    }
+  })
+  finishWithPlayback(state)
+  await expect(page.locator('h1 span')).toHaveText('Avslutar')
+  expect(await finishEffects(page)).toEqual([])
+  await expect(page.locator('h1 span')).toHaveText('Slut')
+  await expect.poll(()=>finishEffects(page)).toEqual([650])
+  await expectTriumph(page)
+  const frames=await page.evaluate(()=>window.finishAudioFrames)
+  expect(frames.find(frame=>Math.abs(frame.duration-.65)<.001).heading).toBe('Slut')
+  expect(frames.find(frame=>frame.duration>1).heading).toBe('Avslutar')
+  state.continuous.revision++;await page.waitForTimeout(700)
+  expect(await finishEffects(page)).toEqual([650])
+})
+
+test('winnerless live finish retains exactly one ordinary completion effect and no triumph',async({page})=>{
+  await observeAudio(page);const state=await fourFlags(page)
+  await page.getByRole('slider',{name:'Musikvolym',exact:true}).press('Shift');await expectMusic(page,.1)
+  state.status='FINISHED';state.continuous.revision++
+  await expect.poll(()=>finishEffects(page)).toEqual([400])
+  expect(await musicState(page)).toEqual([])
+  state.continuous.revision++;await page.getByRole('slider',{name:'Musikvolym',exact:true}).press('Shift');await page.waitForTimeout(600)
+  expect(await finishEffects(page)).toEqual([400])
+})
+
+for(const end of ['recover','leave'])test(`pending settled victory is discarded on ${end}`,async({page})=>{
+  await observeAudio(page);const connection={offline:false,failures:0},state=await fourFlags(page,connection)
+  await page.getByRole('slider',{name:'Musikvolym',exact:true}).press('Shift');await expectMusic(page,.1)
+  await page.clock.install();await page.clock.pauseAt(new Date(await page.evaluate(()=>Date.now())+1000))
+  finishWithPlayback(state)
+  await page.clock.runFor(500)
+  await expect(page.locator('h1 span')).toHaveText('Avslutar')
+  if(end==='recover'){
+    connection.offline=true;await page.clock.runFor(500);await expect.poll(()=>connection.failures).toBeGreaterThan(0)
+    connection.offline=false;await page.clock.runFor(500)
+    await expect(page.locator('h1 span')).toHaveText('Slut')
+  } else {
+    state.status='WAITING_FOR_PLAYERS';state.continuous.revision++;await page.clock.runFor(500)
+    await expect(page.getByTestId('game-lobby')).toBeVisible()
+  }
+  await page.clock.runFor(1600)
+  expect(await finishEffects(page)).toEqual([])
 })

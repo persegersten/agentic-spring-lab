@@ -118,8 +118,58 @@ Game cues use the M1 event schedule and game/tick/stream/sequence identity.
 Submission sounds require an acknowledged request ID. Initial loads, recovery,
 skipped ticks, hidden-tab return and loading a finished match remain silent.
 A tick delayed more than 150 ms is silent, matching late-event suppression.
-Only checkpoint score events produce capture sounds; authoritative winner
-placements select victory rather than the neutral completion cue.
+Only checkpoint score events produce capture sounds. After final visual playback
+settles, any authoritative winning placement selects the existing victory effect
+for every connected live observer, including non-winners. It replaces the neutral
+completion cue; winnerless matches retain completion. Each finish opportunity is
+consumed once even when the audio controller suppresses it. Historical loads,
+recovery, hidden-tab return and later settings changes cannot replay it. This
+sound-effect timing is separate from background triumph music, which is unchanged.
+
+### Shared victory effect — celebration slice 1
+
+Verification: `npm --prefix frontend run build` and `npm --prefix frontend run
+lint` passed. The focused run passed all 22 checks. The broader run passed 117 of
+119 selected checks; its two failures were test assertions: a phase test assumed
+distinct music file URLs, and a reduced-motion test's polling missed a 180 ms
+blocked-impact marker. The phase test now checks playback-entry identity, and the
+marker check samples animation frames. Both corrected checks then passed three
+consecutive runs each (6 passed). No playback or rendering code changed for those
+test corrections.
+
+Commands used with this workspace session's
+`/tmp/wreckage-celebration-slice1.config.mjs` (frontend-only server; API fixtures):
+
+```sh
+npm --prefix acceptance-tests test -- --config=/tmp/wreckage-celebration-slice1.config.mjs --grep 'finish-audio-policy|shared victory waits|winnerless live finish|pending settled victory|live triumph plays once|blocked live triumph|finish learned|pending triumph|real HTML5 triumph|browser autoplay suspension'
+npm --prefix acceptance-tests test -- --config=/tmp/wreckage-celebration-slice1.config.mjs --grep 'audio-policy.spec|presentation-model.spec|music-policy.spec|game-feel.spec|live triumph plays once|blocked live triumph|finish learned|pending triumph|real HTML5 triumph|browser autoplay suspension|shared victory waits|winnerless live finish|pending settled victory|music preferences|blocked preference storage|real HTML5 music loops|music controls remain|running match without|everything fits 320×568|everything fits 568×320'
+npm --prefix acceptance-tests test -- --config=/tmp/wreckage-celebration-slice1.config.mjs --grep 'changing reduced motion disables|phase replacements preserve' --repeat-each=3
+```
+
+Live finish recognition uses game identity and the snapshot recovery epoch,
+independently of whether the final tick animates. An eligible live finish waits
+for visual playback to settle before offering exactly one effect to the existing
+audio controller. Muted, zero-volume, locked, unavailable or suppressed effects
+are consumed without retries. Recovery, hiding the page or leaving during pending
+final playback discards that opportunity. No winning-robot animation is included.
+
+Browser verification uses deterministic API-response fixtures with real Chromium
+and production Howler audio. Separate winner and non-winner contexts cover single
+and shared wins; native audio starts confirm the unchanged 650 ms victory asset
+for both, without the 400 ms completion asset. Winnerless finishes retain exactly
+one completion effect. Frame observations check that victory starts after visual
+settling while triumph music can start during the final playback.
+
+Additional checks cover blocked audio, duplicate snapshots, historical reloads,
+recovery, cancellation while final playback is pending, teardown, preferences and
+HTML5 fallback. Tests use the currently configured MP3 music paths; no music code,
+assets or playback policies were changed. Finale end checks seek the original
+configured asset near its end and exercise real end cleanup rather than waiting
+through the whole song. Older browser phase checks tied to removed OGG assets
+are outside this selected run; music lifecycle model checks remain included.
+
+Human listening and physical-device audio quality remain unverified. Native
+playback and frame observations are integration evidence, not a listening pass.
 
 There are at most eight audible voices and at most two motor voices. Motors are
 coalesced per vehicle, cue and tick. Remote motor/impact cues have an 80 ms per-cue

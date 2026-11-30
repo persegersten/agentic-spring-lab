@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test'
 import { createMusicChannel, basicMusicFile } from '../frontend/src/presentation/musicChannel.ts'
-import { loopMusicFiles, selectMusic, musicStateFor } from '../frontend/src/presentation/musicSelection.ts'
+import { loopMusicFiles, selectMusic, musicStateFor, triumphMusicFile } from '../frontend/src/presentation/musicSelection.ts'
 
 function fixture({ loaded = true, webAudio = true } = {}) {
   const sounds=[]
@@ -140,7 +140,6 @@ test('music selection follows authoritative availability and terminal precedence
   view.players[1].visitedCheckpoints.push('flag-4');expect(selectMusic(view)).toBeNull()
   for(const status of ['WAITING_FOR_PLAYERS','FINISHED'])expect(selectMusic({...view,status,placements:[{winner:true}]})).toBeNull()
   expect(selectMusic({...view,board:{checkpoints:[]}})).toBeNull()
-  expect(Object.values(loopMusicFiles)).toEqual(['01-awakening','02-pursuit','03-conflict','04-reckoning'].map(name=>`/audio/music/${name}.ogg`))
 })
 
 test('phase replacements preserve sequential fades and never start a queued intermediate track',()=>{
@@ -164,7 +163,8 @@ test('phase replacements preserve sequential fades and never start a queued inte
   fourth.emit('play');f.advance(400)
   expect(fourth.volumes.at(-1).value).toBeCloseTo(.1)
   expect(f.sounds.filter(sound=>!sound.unloads)).toEqual([fourth])
-  expect(f.sounds.some(sound=>sound.options.src[0]===loopMusicFiles[2])).toBe(false)
+  // Phases may share a configured file; count entries rather than infer phase from its URL.
+  expect(f.sounds).toEqual([first,third,fourth])
   f.channel.dispose();expect(f.timers.size).toBe(0)
 })
 
@@ -226,7 +226,7 @@ test('live finale replaces the loop once, ends permanently and never replays on 
   const f=fixture();f.channel.observeMatch(running());f.channel.unlock();const loop=f.sound;loop.emit('play')
   f.channel.observeMatch(finished());expect(loop.fades.at(-1).to).toBe(0)
   f.advance(400);const finale=f.sound
-  expect(finale.options).toMatchObject({src:['/audio/music/05-triumph.ogg'],loop:false,autoplay:false})
+  expect(finale.options).toMatchObject({src:[triumphMusicFile],loop:false,autoplay:false})
   expect(loop.unloads).toBe(1);expect(finale.plays).toBe(1)
   finale.emit('play');f.advance(400);expect(finale.volumes.at(-1).value).toBeCloseTo(.1)
   f.channel.observeMatch(finished());expect(f.sounds).toHaveLength(2)
@@ -244,7 +244,7 @@ test('mute, zero gains and blocked autoplay consume the finish rather than defer
     f.channel.configure({...audible,muted:blocked==='mute',volume:blocked==='master'?0:.5,musicVolume:blocked==='music'?0:.2})
     f.channel.observeMatch(finished())
     f.context.state='running';f.channel.configure(audible);f.channel.unlock();f.channel.observeMatch(finished())
-    expect(f.sounds.some(sound=>sound.options.src[0].includes('05-triumph'))).toBe(false)
+    expect(f.sounds.some(sound=>sound.options.src[0]===triumphMusicFile)).toBe(false)
     f.channel.dispose()
   }
 })
@@ -255,7 +255,7 @@ test('historical, recovered, different-game and winnerless finishes stay silent;
     if(kind!=='initial')f.channel.observeMatch(running())
     f.channel.observeMatch(finished({recoveryEpoch:kind==='recovered'?1:0,gameId:kind==='different'?'other':'game',hasWinners:kind!=='no-winners'}))
     f.channel.unlock();f.channel.configure(audible)
-    expect(f.sounds.some(sound=>sound.options.src[0].includes('05-triumph'))).toBe(false)
+    expect(f.sounds.some(sound=>sound.options.src[0]===triumphMusicFile)).toBe(false)
     f.channel.dispose()
   }
   const f=fixture();f.channel.observeMatch(running());f.channel.unlock()
@@ -272,7 +272,7 @@ test('terminal request supersedes pending loop fades and loads without releasing
     f.channel.observeMatch(running({track:2}))
     if(pending==='in'){f.advance(400);f.sound.emit('play');f.advance(100)}
     const old=f.sound;f.channel.observeMatch(finished());f.advance(400)
-    const finale=f.sound;expect(finale.options.src).toEqual(['/audio/music/05-triumph.ogg'])
+    const finale=f.sound;expect(finale.options.src).toEqual([triumphMusicFile])
     old.emit('load');old.emit('play');old.emit('end');f.cancelled.forEach(callback=>callback())
     expect(f.sound).toBe(finale);expect(finale.unloads).toBe(0)
     finale.emit('load');finale.emit('play');f.advance(400)
@@ -293,7 +293,7 @@ test('failed or interrupted finales cannot retry, and stale callbacks cannot aff
     if(end==='replace')f.channel.observeMatch(running({gameId:'new'}))
     finale.emit('load');finale.emit('play');finale.emit('unlock');finale.emit('end')
     f.channel.configure(audible);f.channel.unlock()
-    expect(f.sounds.filter(sound=>sound.options.src[0].includes('05-triumph'))).toHaveLength(1)
+    expect(f.sounds.filter(sound=>sound.options.src[0]===triumphMusicFile)).toHaveLength(1)
     expect(finale.volumes).toHaveLength(0)
     if(end==='replace'){expect(f.sound.options.loop).toBe(true);expect(f.sound.unloads).toBe(0)}
     f.channel.dispose()
@@ -313,6 +313,6 @@ test('a delayed browser resume cannot release a finale blocked at the finish bou
   f.context.resume=()=>new Promise(resolve=>{resume=()=>{f.context.state='running';resolve()}})
   f.channel.observeMatch(running());f.channel.unlock();f.channel.observeMatch(finished())
   resume();await Promise.resolve();f.channel.unlock();f.channel.observeMatch(finished())
-  expect(f.sounds.some(sound=>sound.options.src[0].includes('05-triumph'))).toBe(false)
+  expect(f.sounds.some(sound=>sound.options.src[0]===triumphMusicFile)).toBe(false)
   f.channel.dispose()
 })

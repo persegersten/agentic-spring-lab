@@ -287,7 +287,8 @@ test('M1: changing reduced motion disables subsequent translation, rotation and 
   await recordM1Frames(page)
   game.next([game.event('MOVE',1,{newPosition:{x:4,y:1}}),game.event('TURN',2,{newPosition:{x:4,y:1},newDirection:'EAST'}),game.event('MOVE_BLOCKED',3,{oldPosition:{x:4,y:1},newPosition:{x:4,y:1},newDirection:'EAST'})])
   Object.assign(game.state.vehicles[0],{x:4,direction:'EAST'})
-  await expect(page.locator('.vehicle-recoil')).toHaveAttribute('data-impact','true')
+  // The blocked marker lasts 180 ms; sample animation frames rather than miss it between assertion polls.
+  await page.waitForFunction(()=>document.querySelector('.vehicle-recoil')?.getAttribute('data-impact')==='true')
   await expect(page.locator('.tick-board')).toHaveClass(/timeline-snap/)
   const frames = await page.evaluate(() => window.m1Frames)
   const positions = new Set(frames.map(frame => Math.round(frame.x * 10)))

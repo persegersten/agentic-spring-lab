@@ -8,15 +8,14 @@ import { useReducedMotionPreference } from './useReducedMotionPreference'
 import { planEffects, planShakes } from './visualEffects'
 import { createTimeline, shouldAnimate } from './timeline'
 import { currentFlagTransfers } from './flagTransfers'
+import { createFinishAudio } from './finishAudio'
 
 export function useTickPresentation(view: PlayerGame, recoveryEpoch = 0) {
   const [timeline, setTimeline] = useState(() => ({ view, recoveryEpoch, schedule: createTimeline(view), animate: false, spinBase: {} as Record<string, number> }))
   const [clock, setClock] = useState({ key: '', elapsed: Infinity })
   const [visible, setVisible] = useState(!document.hidden)
   const consumed = useRef(new Set<string>())
-  const lastStatus = useRef(view.status)
-  const latestStatus = useRef(view.status)
-  useEffect(() => { latestStatus.current = view.status }, [view.status])
+  const finishAudio = useRef(createFinishAudio())
   const nextKey = `${view.id}:${view.continuous?.tick ?? 0}`
   if (nextKey !== timeline.schedule.key || recoveryEpoch !== timeline.recoveryEpoch) {
     const nextAnimate = recoveryEpoch === timeline.recoveryEpoch && shouldAnimate(timeline.view, view, visible && !document.hidden)
@@ -46,7 +45,7 @@ export function useTickPresentation(view: PlayerGame, recoveryEpoch = 0) {
     ? availableFlagId : undefined
   useEffect(() => {
     const change = () => {
-      lastStatus.current = latestStatus.current
+      finishAudio.current.cancel()
       setVisible(!document.hidden)
       setTimeline(old => ({ ...old, animate: false, spinBase: {} }))
       gameAudio.stop()
@@ -78,12 +77,10 @@ export function useTickPresentation(view: PlayerGame, recoveryEpoch = 0) {
     return () => { cancelAnimationFrame(timer); gameAudio.stop(`${schedule.key}:`) }
   }, [animate, schedule, view.playerId, executionDuration, effectPlan, shakePlan])
   useEffect(() => {
-    if (!timeline.animate && timeline.view.status === 'FINISHED') lastStatus.current = 'FINISHED'
-    if (lastStatus.current !== 'FINISHED' && view.status === 'FINISHED' && settled && visible) {
-      gameAudio.play(view.placements.some(p => p.playerId === view.playerId && p.winner) ? 'victory' : 'complete', `${view.id}:finished`)
-      lastStatus.current = view.status
-    } else if (view.status !== 'FINISHED') lastStatus.current = view.status
-  }, [view, settled, visible, timeline.animate, timeline.view.status])
+    const cue = finishAudio.current.observe({ gameId: view.id, status: view.status, recoveryEpoch,
+      hasWinners: view.placements.some(p => p.winner), settled, visible: visible && !document.hidden })
+    if (cue) gameAudio.play(cue, `${view.id}:finished`)
+  }, [view, recoveryEpoch, settled, visible])
   const eventProgress = schedule.events.filter(item => item.at <= elapsed).length
   const shown = useMemo(() => schedule.events.slice(0, eventProgress), [schedule, eventProgress])
   const vehicles = useMemo(() => settled ? view.vehicles.filter(v => v.status === 'ACTIVE')
