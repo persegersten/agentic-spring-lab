@@ -29,3 +29,17 @@ Multiplayer robot-programming game.
 - Never deploy to the production VPS without explicit authorization.
 - Never access or modify production secrets.
 - Do not commit or push unless explicitly requested.
+
+## Agent skills
+
+### Issue tracker
+
+GitHub Issues in `persegersten/agentic-spring-lab`. See `docs/agents/issue-tracker.md`.
+
+### Triage labels
+
+Use the default five triage labels. See `docs/agents/triage-labels.md`.
+
+### Domain docs
+
+Single-context: root `GLOSSARY.md` and `docs/adr/`. See `docs/agents/domain.md`.
