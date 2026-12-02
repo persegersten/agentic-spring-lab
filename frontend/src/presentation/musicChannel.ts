@@ -2,7 +2,7 @@ import type { Howl, HowlOptions } from 'howler'
 import type { AudioSettings } from './audioController'
 import { loopMusicFiles, triumphMusicFile, type LoopMusicTrack, type MusicState } from './musicSelection'
 
-export type MusicSettings = AudioSettings & { musicVolume: number }
+export type MusicSettings = AudioSettings
 type Sound = Pick<Howl, 'state' | 'play' | 'volume' | 'fade' | 'unload'>
 type Environment = {
   create(options: HowlOptions): Sound
@@ -21,7 +21,7 @@ export const musicFadeMs = 400
 export function createMusicChannel(environment: Environment, timers: Timers = {
   now: () => performance.now(), set: (callback, delay) => globalThis.setTimeout(callback, delay), clear: id => globalThis.clearTimeout(id),
 }) {
-  let settings: MusicSettings = { muted: false, volume: .5, musicVolume: .2 }
+  let settings: MusicSettings = { muted: false, volume: .5 }
   let match: string | null = null
   let track: MusicTrack = 1
   let fadeIn = false
@@ -33,7 +33,7 @@ export function createMusicChannel(environment: Environment, timers: Timers = {
   let session = 0
   let observed: MusicState | null = null
   let finishedGame: string | null = null
-  const gain = () => settings.muted ? 0 : settings.volume * settings.musicVolume
+  const gain = (selected: MusicTrack = track) => settings.muted ? 0 : settings.volume * (selected === 'triumph' ? 1 : .2)
   const permitted = () => gestureSeen && (!environment.usingWebAudio() || environment.context()?.state === 'running')
   const clamp = (value: number) => Number.isFinite(value) ? Math.max(0, Math.min(1, value)) : 0
 
@@ -53,7 +53,7 @@ export function createMusicChannel(environment: Environment, timers: Timers = {
     if (superseded) reconcile()
   }
   function fadeLevel(entry: Entry) {
-    // Normalize the envelope so changing either volume can preserve the fade deadline.
+    // Normalize the envelope so changing master volume can preserve the fade deadline.
     const fade = entry.fade
     if (!fade) return entry.level
     const progress = Math.max(0, Math.min(1, (timers.now() - fade.at) / (fade.until - fade.at)))
@@ -69,15 +69,15 @@ export function createMusicChannel(environment: Environment, timers: Timers = {
     const complete = () => {
       if (current !== entry || entry.fade !== fade || generation !== request) return
       entry.fade = null; entry.level = fade.to
-      try { entry.sound!.volume(fade.to * gain(), entry.id!) } catch { fail(entry); return }
+      try { entry.sound!.volume(fade.to * gain(entry.track), entry.id!) } catch { fail(entry); return }
       if (kind === 'out') { discard(); reconcile() }
     }
     try {
       // volume() cancels Howler's previous ramp. Its fade events never select tracks.
-      entry.sound.volume(level * gain(), entry.id)
+      entry.sound.volume(level * gain(entry.track), entry.id)
       const remaining = Math.max(0, until - timers.now())
       if (remaining === 0) { complete(); return }
-      entry.sound.fade(level * gain(), fade.to * gain(), remaining, entry.id)
+      entry.sound.fade(level * gain(entry.track), fade.to * gain(entry.track), remaining, entry.id)
       fade.timer = timers.set(complete, remaining)
     } catch { fail(entry) }
   }
@@ -112,7 +112,7 @@ export function createMusicChannel(environment: Environment, timers: Timers = {
               try { entry.sound?.unload() } catch { /* Ignore retired playback. */ }
               return
             }
-            if (!match || gain() === 0 || !gestureSeen || (entry.track === 'triumph' && !permitted())) {
+            if (!match || gain(entry.track) === 0 || !gestureSeen || (entry.track === 'triumph' && !permitted())) {
               if (entry.track === 'triumph') match = null
               discard(); return
             }
@@ -123,7 +123,7 @@ export function createMusicChannel(environment: Environment, timers: Timers = {
             if (entry.fadeIn) transition(entry, 'in')
             else {
               entry.level = 1
-              try { entry.sound?.volume(gain(), id) } catch { fail(entry) }
+              try { entry.sound?.volume(gain(entry.track), id) } catch { fail(entry) }
             }
           },
         })
@@ -135,7 +135,7 @@ export function createMusicChannel(environment: Environment, timers: Timers = {
     if (!entry?.sound || !gestureSeen || entry.sound.state() !== 'loaded') return
     if (environment.usingWebAudio() && environment.context()?.state !== 'running') return
     if (entry.started) {
-      if (!entry.fade) try { entry.sound.volume(gain(), entry.id!) } catch { fail(entry) }
+      if (!entry.fade) try { entry.sound.volume(gain(entry.track), entry.id!) } catch { fail(entry) }
     } else if (!entry.pending) {
       // Start silently; apply current gain only after Howler confirms playback.
       entry.pending = true
@@ -183,7 +183,7 @@ export function createMusicChannel(environment: Environment, timers: Timers = {
       setMatch(next.status === 'RUNNING' && next.track !== null ? next.gameId : null, next.track ?? 1)
     },
     configure(next: MusicSettings) {
-      settings = { muted: next.muted, volume: clamp(next.volume), musicVolume: clamp(next.musicVolume) }
+      settings = { muted: next.muted, volume: clamp(next.volume) }
       if (gain() > 0 && current?.fade) {
         transition(current, current.fade.kind, current.fade.until)
         return

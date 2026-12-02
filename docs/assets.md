@@ -283,7 +283,7 @@ A live RUNNING → FINISHED transition with at least one authoritative winning
 placement offers `05-triumph.ogg` once to every connected observer, including
 non-winners and shared winners. The opportunity is consumed before asynchronous
 loading or fading, independently of visual playback completion. Mute, zero master
-or music volume, or unavailable browser autoplay permission at that boundary
+volume, or unavailable browser autoplay permission at that boundary
 permanently skips it. Later gestures, unmuting and volume changes never replay it.
 Initial or recovered finished snapshots are historical and silent. Recovery to an
 ongoing match can still precede a later live finish.
@@ -319,15 +319,24 @@ Joining or recovering an ongoing match selects its current phase; recovery with
 unchanged availability does not restart an already playing loop. Ownership
 transfers do not affect selection unless flag availability actually changes.
 
-The existing master control remains `Ljudvolym`. The independent `Musikvolym`
-slider is labelled `Musik` and defaults to 20%. Both values multiply, so the
-default 50% master and 20% music produce a music gain of 0.10. Preferences share
-the existing `wreckage-audio` record, adding `musicVolume`. Older records preserve
-their mute/master values and default music to 20%; invalid values are clamped or
-defaulted, with the existing session fallback when storage is unavailable.
-Mute or either zero-volume setting retires music playback. Restoring audibility
-may start the currently eligible loop, without replaying old gameplay sounds.
-On narrow screens, the two volume sliders share the existing heading height.
+The shared master control is `Ljudvolym`, alongside one sound on/off button.
+There is no independent music slider. Game effects use the full master level
+while preserving their authored gains and remote attenuation. Background loops
+use 20% of master; ending music uses 100%. Thus 50% master produces channel
+levels of 50% effects, 10% background and 50% ending audio; 100% master produces
+100%, 20% and 100% respectively. Existing 400 ms fade envelopes multiply these
+levels; changing master volume preserves their remaining duration. The outgoing
+background loop keeps its 20% ratio while fading into full-level ending music.
+
+Preferences remain in `wreckage-audio` as mute and master volume, defaulting to
+sound enabled and 50% master. Existing saved mute/master values are preserved;
+legacy `musicVolume` values are ignored, including zero, and removed on save.
+Invalid values retain existing validation/clamping and storage failure keeps
+preferences session-only. Switching sound off silences all channels without
+changing the slider position, including when adjusting the slider while muted.
+Mute or zero master retires playback. Restoring audibility may resume the
+currently eligible loop without replaying skipped or interrupted finish audio.
+The single button and slider fit the heading on narrow and landscape screens.
 
 ### Focused mix verification — slice 1
 

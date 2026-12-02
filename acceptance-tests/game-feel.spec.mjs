@@ -57,7 +57,7 @@ test('audio preferences survive reload and malformed storage is harmless',async(
   await expect(page.getByRole('slider',{name:'Ljudvolym'})).toHaveValue('50')
   await page.getByRole('button',{name:'Stäng av ljud'}).click()
   await page.getByRole('slider',{name:'Ljudvolym'}).fill('23')
-  await expect.poll(()=>page.evaluate(()=>JSON.parse(localStorage.getItem('wreckage-audio')))).toEqual({muted:true,volume:.23,musicVolume:.2})
+  await expect.poll(()=>page.evaluate(()=>JSON.parse(localStorage.getItem('wreckage-audio')))).toEqual({muted:true,volume:.23})
   await page.reload()
   await expect(page.getByRole('button',{name:'Slå på ljud'})).toHaveAttribute('aria-pressed','true')
   await expect(page.getByRole('slider',{name:'Ljudvolym'})).toHaveValue('23')
