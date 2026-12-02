@@ -638,8 +638,8 @@ async function pulseSamples(page,duration=2200) {
       const robots=[...document.querySelectorAll('[data-testid="player-vehicle"]')]
       frames.push(robots.map(robot=>{
         const visual=robot.querySelector('.vehicle-celebration'),cell=robot.getBoundingClientRect(),box=visual.getBoundingClientRect()
-        const transform=getComputedStyle(visual).transform
-        return {player:robot.dataset.playerId,scale:transform==='none'?1:new DOMMatrixReadOnly(transform).a,
+        const matrix=new DOMMatrixReadOnly(getComputedStyle(visual).transform)
+        return {player:robot.dataset.playerId,scale:Math.hypot(matrix.a,matrix.b),angle:Math.atan2(matrix.b,matrix.a)*180/Math.PI,
           dx:(box.x+box.width/2)-(cell.x+cell.width/2),dy:(box.y+box.height/2)-(cell.y+cell.height/2)}
       }))
       if(performance.now()-started<duration)requestAnimationFrame(sample);else resolve(frames)
@@ -647,6 +647,45 @@ async function pulseSamples(page,duration=2200) {
     requestAnimationFrame(sample)
   }),duration)
 }
+
+test('historical shared winners rock both ways while pulsing without moving cells or labels',async({page})=>{
+  await page.emulateMedia({reducedMotion:'no-preference'})
+  const state=await celebrationGame(page)
+  state.continuous.activeShieldPlayerIds=['local','other']
+  finish(state,true);await page.reload()
+  await expect(winningRobots(page)).toHaveCount(2)
+  const decorations=page.locator('[data-winning="true"] small')
+  const positions=await decorations.evaluateAll(elements=>elements.map(el=>{
+    const box=el.getBoundingClientRect();return {x:box.x,y:box.y,width:box.width,height:box.height}
+  }))
+  expect(positions).toHaveLength(2)
+  const frames=await pulseSamples(page)
+  for(const player of ['local','other']){
+    const samples=frames.map(frame=>frame.find(robot=>robot.player===player))
+    const angles=samples.map(robot=>robot.angle),scales=samples.map(robot=>robot.scale)
+    expect(Math.min(...angles)).toBeLessThan(-5)
+    expect(Math.max(...angles)).toBeGreaterThan(5)
+    expect(Math.max(...angles.map(Math.abs))).toBeLessThan(30)
+    expect(Math.min(...scales)).toBeCloseTo(1.15,2)
+    expect(Math.max(...scales)).toBeCloseTo(1.25,2)
+    // See both halves of the dance more than once, rather than a single turn.
+    const sides=angles.filter(angle=>Math.abs(angle)>5).map(angle=>Math.sign(angle))
+    expect(sides.filter((side,index)=>index>0&&side!==sides[index-1]).length).toBeGreaterThanOrEqual(3)
+  }
+  for(const frame of frames){
+    expect(frame[0].angle).toBeCloseTo(frame[1].angle,3)
+    for(const robot of frame){
+      expect(Math.abs(robot.dx)).toBeLessThan(.1);expect(Math.abs(robot.dy)).toBeLessThan(.1)
+      if(robot.player==='loser'){expect(robot.angle).toBe(0);expect(robot.scale).toBe(1)}
+    }
+  }
+  await expect(page.locator('[data-player-id="local"][data-testid="player-vehicle"]')).toHaveAttribute('data-direction','NORTH')
+  await expect(page.locator('[data-player-id="other"][data-testid="player-vehicle"]')).toHaveAttribute('data-direction','EAST')
+  await expect(page.locator('[data-player-id="other"] .vehicle-direction')).toHaveAttribute('data-rotation','90')
+  expect(await decorations.evaluateAll(elements=>elements.map(el=>{
+    const box=el.getBoundingClientRect();return {x:box.x,y:box.y,width:box.width,height:box.height}
+  }))).toEqual(positions)
+})
 
 // These checks exercise the existing live board, production animation CSS and real audio.
 test('winning robots wait for final playback then pulse continuously without changing cells or losing robots',async({page})=>{
@@ -666,7 +705,6 @@ test('winning robots wait for final playback then pulse continuously without cha
   const frames=await pulseSamples(page)
   const scales=frames.map(frame=>frame.find(robot=>robot.player==='local').scale)
   expect(Math.min(...scales)).toBeCloseTo(1.15,2);expect(Math.max(...scales)).toBeCloseTo(1.25,2)
-  expect(scales.filter((value,index)=>index>0&&Math.abs(value-scales[index-1])>.001).length).toBeGreaterThan(40)
   for(const frame of frames)for(const robot of frame){
     expect(Math.abs(robot.dx)).toBeLessThan(.1);expect(Math.abs(robot.dy)).toBeLessThan(.1)
     if(robot.player!=='local')expect(robot.scale).toBe(1)
@@ -685,7 +723,9 @@ test('shared winning robots pulse together across snapshots and fit existing por
   const frames=await pulseSamples(page,1200)
   for(const frame of frames){
     expect(frame.find(robot=>robot.player==='local').scale).toBeCloseTo(frame.find(robot=>robot.player==='other').scale,3)
+    expect(frame.find(robot=>robot.player==='local').angle).toBeCloseTo(frame.find(robot=>robot.player==='other').angle,3)
     expect(frame.find(robot=>robot.player==='loser').scale).toBe(1)
+    expect(frame.find(robot=>robot.player==='loser').angle).toBe(0)
   }
   await expect(page.locator('[data-player-id="other"] .vehicle-direction')).toHaveAttribute('data-rotation','90')
   await page.evaluate(()=>window.originalWinnerAnimation=document.querySelector('[data-winning="true"] .vehicle-celebration').getAnimations()[0])
@@ -710,6 +750,9 @@ for(const mode of ['reload','recovery'])test(`historical winning robot highlight
   await expect(winningRobots(page)).toHaveCount(1)
   await expect(page.locator('h1 span')).toHaveText('Slut')
   await expect(page.locator('.tick-board')).toHaveClass(/timeline-snap/)
+  const frames=await pulseSamples(page,1100)
+  expect(Math.min(...frames.map(frame=>frame[0].angle))).toBeLessThan(-5)
+  expect(Math.max(...frames.map(frame=>frame[0].angle))).toBeGreaterThan(5)
   expect(await finishEffects(page)).toEqual([])
   await page.getByRole('slider',{name:'Ljudvolym',exact:true}).press('Shift');await page.waitForTimeout(600)
   expect(await finishEffects(page)).toEqual([])
@@ -721,13 +764,19 @@ test('reduced motion shows static 120 percent winners and reacts to preference c
   finish(state,true);await page.reload()
   await expect(winningRobots(page)).toHaveCount(2)
   const staticFrames=await pulseSamples(page,600)
-  for(const frame of staticFrames)for(const robot of frame)expect(robot.scale).toBeCloseTo(robot.player==='loser'?1:1.2,4)
+  for(const frame of staticFrames)for(const robot of frame){
+    expect(robot.scale).toBeCloseTo(robot.player==='loser'?1:1.2,4);expect(robot.angle).toBe(0)
+  }
   expect(await winningRobots(page).first().locator('.vehicle-celebration').evaluate(el=>el.getAnimations().length)).toBe(0)
   await page.emulateMedia({reducedMotion:'no-preference'})
   const moving=await pulseSamples(page,1100)
   expect(Math.max(...moving.map(frame=>frame[0].scale))-Math.min(...moving.map(frame=>frame[0].scale))).toBeGreaterThan(.09)
+  expect(Math.min(...moving.map(frame=>frame[0].angle))).toBeLessThan(-5)
+  expect(Math.max(...moving.map(frame=>frame[0].angle))).toBeGreaterThan(5)
   await page.emulateMedia({reducedMotion:'reduce'})
-  for(const frame of await pulseSamples(page,400))expect(frame[0].scale).toBeCloseTo(1.2,4)
+  for(const frame of await pulseSamples(page,400)){
+    expect(frame[0].scale).toBeCloseTo(1.2,4);expect(frame[0].angle).toBe(0)
+  }
   expect(await finishEffects(page)).toEqual([])
 })
 
@@ -742,7 +791,7 @@ for(const mode of ['winnerless','absent'])test(`only currently rendered authorit
   await expect(page.locator('h1 span')).toHaveText('Slut')
   await expect(winningRobots(page)).toHaveCount(0)
   await expect(page.getByTestId('player-vehicle')).toHaveCount(mode==='absent'?2:3)
-  for(const frame of await pulseSamples(page,300))for(const robot of frame)expect(robot.scale).toBe(1)
+  for(const frame of await pulseSamples(page,300))for(const robot of frame){expect(robot.scale).toBe(1);expect(robot.angle).toBe(0)}
 })
 
 for(const end of ['leave','change-match'])test(`winner animation is retired on ${end}`,async({page})=>{

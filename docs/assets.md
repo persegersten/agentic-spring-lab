@@ -196,14 +196,17 @@ loads and recovery show the highlight immediately without replaying finish audio
 Winnerless matches and absent winning robots add no celebration visuals.
 
 The robot artwork scales about its cell centre, starting at 120% and continuously
-pulsing through 115–125% on a smooth 1,000 ms CSS cycle. Shared winners start
-together. A separate visual wrapper composes this scale with the existing
+pulsing through 115–125% on a smooth 1,000 ms CSS cycle. It also rocks 15 degrees
+to either side of its resting orientation over that same cycle, returning through
+neutral without accumulating turns. Shared winners start together. A separate
+visual wrapper composes this scale and rocking with the existing
 movement, direction, laser-spin and recoil transforms. Cell geometry, labels,
 neighbouring robots, board layout and game state remain unchanged. Existing
 overlap and board-edge clipping remain acceptable.
 
-Reduced-motion preferences use static 120% enlargement, including when changed
-while a celebration is active. Ordinary snapshots retain the current animation.
+Reduced-motion preferences use static 120% enlargement with no rocking or pulse,
+including when changed while a celebration is active. Ordinary snapshots retain
+the current animation.
 Leaving the game removes it; changing match identity remounts the board so no
 previous winner animation survives into another match. No animation callback
 updates gameplay state. Sound-effect and background-music behavior are unchanged.
