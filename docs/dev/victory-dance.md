@@ -109,8 +109,15 @@ unchanged. No gameplay, direction, eligibility, lifecycle or audio code changed.
   absent winners, and cleanup when leaving or changing matches.
 - Frontend production build (including TypeScript checking), lint and whitespace
   checks passed. The 320×568 screenshot was inspected for layout and readability.
-- The full default acceptance suite is running separately. Existing failures in
-  obsolete soundtrack checks are outside this visual change; final results will
-  be recorded when the run finishes.
+- The full default acceptance suite completed: **195 passed, 38 failed** (233
+  total, 13.5 minutes). All 10 celebration checks passed again within that run,
+  along with the responsive-layout checks. Failures concern obsolete soundtrack
+  references and existing board, lobby, round-playback, recovery and scoring
+  expectations outside this visual change. These suites were already failing
+  during the preceding audio work; they were not broadened into this task.
+- Post-commit review against starting revision
+  `539830270d20ab50a978e522a84d25fd7b3ec012` found **zero Standards findings** and
+  **zero Spec findings**. No review fixes were required.
+- Backend unit tests were not rerun for this CSS-only production change.
 - Human assessment of the dance's playfulness, physical-device viewing, other
   browsers and separately configured fixture-only suites remain unverified.
