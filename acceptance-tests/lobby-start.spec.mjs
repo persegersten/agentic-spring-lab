@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test'
+import { expect, test } from './gameplay-test.mjs'
 import { joinGame, startGame, withPlayerPages } from './player-pages.mjs'
 
 test('the host starts planning for every connected player', async ({ browser }) => {

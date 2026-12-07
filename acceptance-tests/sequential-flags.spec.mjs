@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test'
+import { createPlayerContext, expect, test } from './gameplay-test.mjs'
 
 const flag = (page, id) => page.locator(`[data-testid="flag-status"][data-checkpoint-id="${id}"]`)
 const marker = (page, id) => page.locator(`[data-testid="board-checkpoint"][data-checkpoint-id="${id}"]`)
@@ -6,14 +6,14 @@ const marker = (page, id) => page.locator(`[data-testid="board-checkpoint"][data
 async function scenario(browser, name, run) {
   const contexts = []
   try {
-    const context = await browser.newContext()
+    const context = await createPlayerContext(browser)
     contexts.push(context)
     const created = await context.request.post(`/games/test-fixtures/flags?scenario=${name}`)
     expect(created.ok(), `Fixture setup failed (${created.status()}): ${await created.text()}`).toBeTruthy()
     const fixture = await created.json()
     const pages = []
     for (const [index, session] of fixture.sessions.entries()) {
-      const playerContext = index === 0 ? context : await browser.newContext()
+      const playerContext = index === 0 ? context : await createPlayerContext(browser)
       if (index) contexts.push(playerContext)
       await playerContext.addInitScript(value => localStorage.setItem(`wreckage-session:${value.gameId}`, JSON.stringify(value)), session)
       const page = await playerContext.newPage()

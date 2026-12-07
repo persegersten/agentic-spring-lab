@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test'
+import { expect, test } from './gameplay-test.mjs'
 
 const viewports = [
   { width: 320, height: 568 }, { width: 390, height: 844 },

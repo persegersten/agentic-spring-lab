@@ -1,4 +1,4 @@
-import { expect } from '@playwright/test'
+import { createPlayerContext, expect } from './gameplay-test.mjs'
 
 export async function joinGame(page, name) {
   await page.getByLabel('Spelarnamn', { exact: true }).fill(name)
@@ -26,7 +26,7 @@ export async function withPlayerPages(browser, playerNames, runScenario) {
 
   try {
     for (const playerName of playerNames) {
-      const context = await browser.newContext()
+      const context = await createPlayerContext(browser)
       contexts.push(context)
       players[toPropertyName(playerName)] = await context.newPage()
     }

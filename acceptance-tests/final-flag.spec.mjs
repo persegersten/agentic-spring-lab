@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test'
+import { createPlayerContext, expect, test } from './gameplay-test.mjs'
 
 for (const scenario of ['FINAL_TIE', 'FINAL_UNEQUAL']) {
   test(`last capture plays remaining commands and board effects before results (${scenario})`, async ({ browser, request }) => {
@@ -9,7 +9,7 @@ for (const scenario of ['FINAL_TIE', 'FINAL_UNEQUAL']) {
       const fixture = await created.json()
       const pages = []
       for (const session of fixture.sessions) {
-        const context = await browser.newContext()
+        const context = await createPlayerContext(browser)
         contexts.push(context)
         await context.addInitScript(value => localStorage.setItem(`wreckage-session:${value.gameId}`, JSON.stringify(value)), session)
         const page = await context.newPage()

@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test'
+import { createPlayerContext, expect, test } from './gameplay-test.mjs'
 
 const cases = [
   { scenario: 'LIMIT_TIE', counts: [1, 1], ranks: [1, 1], next: 'CP3' },
@@ -28,7 +28,7 @@ for (const { scenario, counts, ranks, next } of cases) {
         return response.json()
       }
       for (const session of fixture.sessions) {
-        const context = await browser.newContext()
+        const context = await createPlayerContext(browser)
         contexts.push(context)
         await context.addInitScript(value => localStorage.setItem(`wreckage-session:${value.gameId}`, JSON.stringify(value)), session)
         const page = await context.newPage()

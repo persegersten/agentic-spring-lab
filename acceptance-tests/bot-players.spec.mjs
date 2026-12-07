@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test'
+import { expect, test } from './gameplay-test.mjs'
 import { joinGame, startGame, withPlayerPages } from './player-pages.mjs'
 
 test('a player adds bots and every connected lobby sees them', async ({ browser }) => {

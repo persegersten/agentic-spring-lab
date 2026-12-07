@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test'
+import { createPlayerContext, expect, test } from './gameplay-test.mjs'
 import { triumphMusicFile } from '../frontend/src/presentation/musicSelection.ts'
 
 async function observeAudio(page, html5 = false) {
@@ -220,10 +220,10 @@ async function assertNoOverlap(page) {
 test('both clients follow all four flag phases with sequential fades and unchanged ownership-transfer playback',async({browser})=>{
   const contexts=[]
   try{
-    const first=await browser.newContext();contexts.push(first)
+    const first=await createPlayerContext(browser);contexts.push(first)
     const alice=await first.newPage();await observeAudio(alice)
     const state=await fourFlags(alice)
-    const second=await browser.newContext();contexts.push(second)
+    const second=await createPlayerContext(browser);contexts.push(second)
     const bob=await second.newPage();await observeAudio(bob);await setup(bob,undefined,state,'other')
     const pages=[alice,bob]
     for(const page of pages){
@@ -246,7 +246,7 @@ test('both clients follow all four flag phases with sequential fades and unchang
       await assertNoOverlap(page)
     }
     // A new observer joins the already running fourth phase without playing earlier tracks.
-    const third=await browser.newContext();contexts.push(third)
+    const third=await createPlayerContext(browser);contexts.push(third)
     const joining=await third.newPage();await observeAudio(joining);await setup(joining,undefined,state,'other')
     await joining.getByRole('slider',{name:'Ljudvolym',exact:true}).click()
     await expect.poll(async()=>(await musicState(joining)).filter(sound=>sound.playing&&sound.file.endsWith('04-reckoning.ogg')).length).toBe(1)
@@ -422,9 +422,9 @@ for(const shared of [false,true])test(`live triumph plays once for winner and ot
   test.setTimeout(60000)
   const contexts=[]
   try{
-    const first=await browser.newContext();contexts.push(first)
+    const first=await createPlayerContext(browser);contexts.push(first)
     const alice=await first.newPage();await observeAudio(alice);const state=await fourFlags(alice)
-    const second=await browser.newContext();contexts.push(second)
+    const second=await createPlayerContext(browser);contexts.push(second)
     const bob=await second.newPage();await observeAudio(bob);await setup(bob,undefined,state,'other')
     for(const page of [alice,bob]){
       await page.getByRole('slider',{name:'Ljudvolym',exact:true}).press('Shift');await expectMusic(page,.1)

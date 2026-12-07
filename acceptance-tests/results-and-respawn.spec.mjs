@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test'
+import { expect, test } from './gameplay-test.mjs'
 
 const gameId = '10000000-0000-0000-0000-000000000001'
 const playerId = '20000000-0000-0000-0000-000000000001'

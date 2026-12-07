@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test'
+import { expect, test } from './gameplay-test.mjs'
 
 async function setup(page, count = 2, queue = [null,null,null,null,null], checkpoints = [{id:'CP1',order:1,position:{x:2,y:1}}]) {
   const gameId='10000000-0000-0000-0000-000000000007', playerId='local'

@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test'
+import { createPlayerContext, expect, test } from './gameplay-test.mjs'
 import { recoveryBackend, recoveryBackendUrl } from './recovery-backend.mjs'
 
 test.setTimeout(240_000)
@@ -23,7 +23,7 @@ test('ownership survives crashes, respawn, reconnect, reload and a real backend 
     const fixture = await created.json()
     const [alice, bob] = fixture.sessions
     for (const session of fixture.sessions) {
-      const context = await browser.newContext()
+      const context = await createPlayerContext(browser)
       contexts.push(context)
       await context.addInitScript(value => localStorage.setItem(`wreckage-session:${value.gameId}`, JSON.stringify(value)), session)
       const page = await context.newPage()
@@ -160,7 +160,7 @@ test('slice 3: saved theft windows survive reload, process restart, crash/respaw
       const pages = []
       // Independent sessions for the current owner and next shooter; Alice remains in the match.
       for (const session of fixture.sessions.slice(1)) {
-        const context = await browser.newContext()
+        const context = await createPlayerContext(browser)
         contexts.push(context)
         await context.addInitScript(value => localStorage.setItem(`wreckage-session:${value.gameId}`, JSON.stringify(value)), session)
         const page = await context.newPage()

@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test'
+import { expect, test } from './gameplay-test.mjs'
 import { fillProgram, joinGame, startGame, withPlayerPages } from './player-pages.mjs'
 
 test('an edge wall visibly blocks authoritative vehicle movement', async ({ browser }) => {

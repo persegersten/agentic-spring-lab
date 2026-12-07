@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test'
+import { expect, test } from './gameplay-test.mjs'
 
 test('score table follows authoritative score events and shows checkpoint progress', async ({ page }) => {
   const gameId = '10000000-0000-0000-0000-000000000050'

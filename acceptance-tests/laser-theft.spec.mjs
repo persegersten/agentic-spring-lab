@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test'
+import { createPlayerContext, expect, test } from './gameplay-test.mjs'
 
 for (const [scenario,reducedMotion] of [['THEFT','no-preference'],['THEFT_SHIELD','no-preference'],['THEFT_BLOCKED','no-preference'],['THEFT_PIT','no-preference'],['THEFT','reduce']]) {
   test(`slice 1: both clients play the ownership transfer before Laser displacement (${scenario}, ${reducedMotion})`, async ({ browser, request }) => {
@@ -11,7 +11,7 @@ for (const [scenario,reducedMotion] of [['THEFT','no-preference'],['THEFT_SHIELD
       const pages = []
       const flag = page => page.locator('[data-testid="flag-status"][data-checkpoint-id="CP1"]')
       for (const session of fixture.sessions) {
-        const context = await browser.newContext()
+        const context = await createPlayerContext(browser)
         contexts.push(context)
         await context.addInitScript(value => localStorage.setItem(`wreckage-session:${value.gameId}`, JSON.stringify(value)), session)
         const page = await context.newPage()
@@ -102,7 +102,7 @@ for (const scenario of boundaryScenarios) {
       const flag = (page, id = 'CP1') => page.locator(`[data-testid="flag-status"][data-checkpoint-id="${id}"]`)
       const pages = []
       for (const session of fixture.sessions) {
-        const context = await browser.newContext()
+        const context = await createPlayerContext(browser)
         contexts.push(context)
         await context.addInitScript(value => localStorage.setItem(`wreckage-session:${value.gameId}`, JSON.stringify(value)), session)
         const page = await context.newPage()

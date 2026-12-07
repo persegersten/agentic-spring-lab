@@ -1,0 +1,21 @@
+.quick-start{margin-top:20px}
+.quick-start h2{margin:0 0 12px;color:#f5ce76}
+.instructions-text{margin:0;padding-left:1.3em;line-height:1.55}
+.instructions-text li+li{margin-top:9px}
+.instructions-text strong{color:#f5ce76}
+.lobby-heading{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.game-help-button,.game-page .game-help-button{flex:none;display:grid;place-items:center;min-width:28px;width:28px;height:26px;padding:0;font-size:17px;line-height:1;color:#f5ce76;border-color:#a89c70}
+.instructions-dialog{box-sizing:border-box;width:min(560px,calc(100vw - 24px));max-width:none;max-height:calc(100vh - 24px);max-height:calc(100dvh - 24px);padding:0;margin:auto;border:1px solid #b9b08a;border-radius:10px;background:rgba(22,31,34,.95);color:#f1eee1;box-shadow:0 16px 70px #000b;backdrop-filter:blur(4px)}
+.instructions-dialog[open]{display:flex;flex-direction:column}
+.instructions-dialog::backdrop{background:rgba(5,12,14,.5)}
+.instructions-heading{flex:none;display:flex;flex-direction:row;align-items:center;justify-content:space-between;gap:12px;margin:0;padding:16px 20px;border-bottom:1px solid #64716e}
+.instructions-heading h2{margin:0;color:#f5ce76;font-size:21px}
+.instructions-close{flex:none;min-height:40px;padding:7px 12px;border:1px solid #e8cb88;background:#e8cb88;color:#1b2527}
+.instructions-close span{font-size:23px;line-height:1;vertical-align:-1px;margin-left:5px}
+.instructions-scroll{min-height:0;overflow:auto;overscroll-behavior:contain;padding:18px 20px}
+.instructions-notice{margin:16px 0 0;padding-top:12px;border-top:1px solid #64716e;color:#edc888;font-size:13px}
+.instructions-footer{flex:none;padding:12px 20px;border-top:1px solid #64716e}
+.instructions-footer label{display:flex;align-items:center;gap:10px;cursor:pointer;font-size:14px}
+.instructions-footer input{width:18px;height:18px;margin:0;accent-color:#e8cb88}
+.instructions-dialog button:focus-visible,.instructions-dialog input:focus-visible,.game-help-button:focus-visible{outline:2px solid #ffe6aa;outline-offset:3px}
+@media(max-width:400px){.instructions-heading{padding:12px}.instructions-heading h2{font-size:18px}.instructions-scroll{padding:14px;font-size:14px}}

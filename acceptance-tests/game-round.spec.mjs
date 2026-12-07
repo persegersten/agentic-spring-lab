@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test'
+import { expect, test } from './gameplay-test.mjs'
 import { joinGame, startGame, withPlayerPages } from './player-pages.mjs'
 
 test('players select five of eight private programming cards and reorder them', async ({ browser }) => {
