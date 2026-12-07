@@ -113,7 +113,8 @@ opening policy and modal behavior, then requested implementation.
   TypeScript checking), lint and whitespace checks passed.
 - Standards review found no issues. Spec review identified the failed-write
   session fallback defect; both regression cases failed before its fix and passed
-  afterward. The fix is committed on top of the implementation.
+  afterward. The fix is committed on top of the implementation. Follow-up review
+  confirmed it resolves that finding, with no unresolved introduced spec findings.
 - Existing gameplay specs now use an explicit fixture that seeds automatic help
   as dismissed, including manually created player contexts. Instruction tests use
   stock Playwright fixtures to test real first-visit behavior without that seed.
@@ -121,7 +122,18 @@ opening policy and modal behavior, then requested implementation.
   Browser checks cover portrait and landscape layouts, preference persistence,
   invitation/join boundaries, lobby transitions, ongoing ticks, blocked input,
   historical finished games, manual access and unavailable preference storage.
-- The full default acceptance suite is running on fresh in-memory test servers;
-  its final results will be recorded after completion.
+- The full default acceptance suite completed on fresh in-memory test servers:
+  **203 passed, 41 failed** (244 cases, 13.6 minutes). All 11 instruction scenarios
+  collected in that run passed. The two storage-full regression cases were added
+  during review and passed in the final 13-case instruction run after the fix.
+- Full-suite failures are in existing soundtrack, board, lobby, round-flow,
+  recovery, scoring and motion-timing scenarios, rather than instruction tests.
+  These failure areas overlap the repository-wide failures recorded during the
+  preceding work; this task did not repair those older scenarios or establish a
+  fresh baseline for every failing case.
+- Backend unit tests were not rerun because backend code and game rules did not
+  change. The full browser run used separate local Vite and in-memory backend
+  servers, with an increased test-only concurrent-game limit to avoid exhausting
+  capacity during the suite.
 - Physical-device viewing, other browsers and the separately configured
   fixture-only suites remain unverified. No backend code or game rules changed.
