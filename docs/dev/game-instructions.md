@@ -97,6 +97,9 @@ opening policy and modal behavior, then requested implementation.
 - The browser preference uses `wreckage-instructions-hidden`. Reads and writes
   are guarded; blocked storage retains a preference in the current page session.
   Manual help reads the current saved preference, including a cleared value.
+  When a write fails but reads still work, the session choice overrides stale
+  stored data until a later write succeeds. Existing player/host session storage
+  requirements are unchanged by this preference fallback.
 - The close button receives initial focus. Tab and Shift+Tab cycle inside the
   dialog; closing or pressing Escape returns focus to the help button. The close
   button and checkbox remain visible while the guide scrolls on small screens.
@@ -104,9 +107,13 @@ opening policy and modal behavior, then requested implementation.
   stale cleared preference with failing browser checks before their fixes. An
   accessibility check exposed focus escaping the native dialog; explicit cycling
   fixed it.
-- All **11 instruction browser tests passed**. The **five command-queue tests**
+- All **13 final instruction browser tests passed**, including both checking and
+  unchecking the preference when storage is full. The **five command-queue tests**
   also passed using the adapted gameplay fixture. Frontend build (including
   TypeScript checking), lint and whitespace checks passed.
+- Standards review found no issues. Spec review identified the failed-write
+  session fallback defect; both regression cases failed before its fix and passed
+  afterward. The fix is committed on top of the implementation.
 - Existing gameplay specs now use an explicit fixture that seeds automatic help
   as dismissed, including manually created player contexts. Instruction tests use
   stock Playwright fixtures to test real first-visit behavior without that seed.

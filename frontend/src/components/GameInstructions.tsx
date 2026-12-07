@@ -5,8 +5,10 @@ import './GameInstructions.css'
 const InstructionsContext = createContext<{ open(): void; button: RefObject<HTMLButtonElement | null> } | null>(null)
 const preferenceKey = 'wreckage-instructions-hidden'
 let sessionPreference = false
+let preferenceWriteFailed = false
 
 function loadPreference() {
+  if (preferenceWriteFailed) return sessionPreference
   try {
     sessionPreference = localStorage.getItem(preferenceKey) === 'true'
   } catch { /* Keep the preference for this page session when storage is blocked. */ }
@@ -45,7 +47,10 @@ export function GameInstructions({ status, children }: { status: GameStatus | nu
   function changePreference(hidden: boolean) {
     sessionPreference = hidden
     setHideAutomatic(hidden)
-    try { localStorage.setItem(preferenceKey, String(hidden)) } catch { /* Session-only preference. */ }
+    try {
+      localStorage.setItem(preferenceKey, String(hidden))
+      preferenceWriteFailed = false
+    } catch { preferenceWriteFailed = true }
   }
 
   return <InstructionsContext value={status === null ? null : {

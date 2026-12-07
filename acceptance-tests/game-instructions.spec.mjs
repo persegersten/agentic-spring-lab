@@ -141,6 +141,25 @@ for(const saved of ['false','invalid'])test(`enabled or malformed preference sti
   await expect(page.getByRole('checkbox',{name:'Visa aldrig igen'})).not.toBeChecked()
 })
 
+for(const saved of [false,true])test(`failed writes preserve the session choice when reads still work (${saved})`,async({page})=>{
+  await page.addInitScript(saved=>{
+    localStorage.setItem('wreckage-instructions-hidden',String(saved))
+    const set=Storage.prototype.setItem
+    Storage.prototype.setItem=function(key,value){
+      if(key==='wreckage-instructions-hidden')throw new DOMException('Storage full','QuotaExceededError')
+      return set.call(this,key,value)
+    }
+  },saved)
+  await openGame(page)
+  const dialog=page.getByRole('dialog',{name:'Så spelar du'})
+  if(saved)await page.getByRole('button',{name:'Visa spelinstruktioner'}).click()
+  await dialog.getByRole('checkbox',{name:'Visa aldrig igen'}).setChecked(!saved)
+  await page.keyboard.press('Escape')
+  await page.getByRole('button',{name:'Visa spelinstruktioner'}).click()
+  await expect(dialog.getByRole('checkbox',{name:'Visa aldrig igen'})).toBeChecked({checked:!saved})
+  expect(await page.evaluate(()=>localStorage.getItem('wreckage-instructions-hidden'))).toBe(String(saved))
+})
+
 test('modal keeps focus, blocks game input and keeps close visible on small screens',async({page})=>{
   await page.setViewportSize({width:320,height:568})
   const state=await openGame(page)
