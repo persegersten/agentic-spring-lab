@@ -142,6 +142,28 @@ focused check passed **2/2** (`timing.log`, 25.5 seconds).
 The complete two-pass gate was restarted after these source changes, with no
 retries and no skipped cases.
 
+## Review and follow-up
+
+Implementation commit: `4822b3a`. Parallel read-only reviews compared it with
+`e04ab3f`: Standards found zero issues; Spec found one P2 timing race in private
+queue restoration. A live API read and an independently polling UI could observe
+different ticks; a slow reload could also finish after command execution.
+
+The queue-restoration case now holds an authoritative snapshot at a fixed tick
+and verifies all five restored slots, identity, read-only display and zero implicit
+submissions. Separate real-backend cases retain command acceptance/privacy,
+full-match execution and server ticking through reconnect. The focused group
+passed **3/3** (`review-fix.log`, 28.1 seconds), and the Spec reviewer confirmed
+the P2 resolved.
+
+The in-progress gate was interrupted for this fix and is not counted as green:
+`green-1.log` reports **140 passed, one failed, one interrupted, 104 not run**.
+The failure was a terminal-audio fixture race: changing polling state before a
+click could remove the command button. The terminal state is now delivered in
+the command acknowledgment. Both terminal cases passed **2/2**
+(`terminal-fix.log`, 23.5 seconds). The Spec reviewer confirmed cancellation
+coverage remains intact and reported no additional findings.
+
 ## Validation
 
 Final complete-run results will be recorded here after execution.

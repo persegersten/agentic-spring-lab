@@ -324,7 +324,12 @@ for(const end of ['finish','leave'])test(`terminal state cancels a pending phase
   captured(state,1)
   await page.clock.runFor(500)
   await expect(page.locator('[data-testid="flag-status"][data-checkpoint-id="CP1"]')).toHaveAttribute('data-state','owned')
-  state.status=end==='finish'?'FINISHED':'WAITING_FOR_PLAYERS';state.continuous.revision++
+  // Deliver the terminal snapshot as the command acknowledgment. Updating the
+  // polling fixture before clicking can remove the button before the click lands.
+  await page.route(`**/games/${state.id}/commands`,route=>{
+    state.status=end==='finish'?'FINISHED':'WAITING_FOR_PLAYERS';state.continuous.revision++
+    return route.fulfill({json:state})
+  })
   await page.getByRole('button',{name:'Höger',exact:true}).click()
   await expect.poll(()=>musicState(page)).toEqual([])
   await page.clock.runFor(1000)

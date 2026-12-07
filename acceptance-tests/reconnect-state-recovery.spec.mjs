@@ -1,4 +1,5 @@
 import { expect, test } from './gameplay-test.mjs'
+import { playerSnapshot, openSnapshot } from './snapshot-fixture.mjs'
 import { createMatch, appendCommands, playerView, sessionFor, joinGame, withPlayerPages } from './player-pages.mjs'
 
 test('a player reloads the waiting lobby as the same player', async ({ page }) => {
@@ -56,23 +57,23 @@ test('another player keeps ticking and accepting commands while one player disco
   })
 })
 
-test('reload restores accepted private commands without submitting them twice',async({browser})=>{
-  await withPlayerPages(browser,['per','alice'],async({per,alice})=>{
-    await createMatch(per,alice)
-    const accepted=await appendCommands(per,['Laser'])
-    let submissions=0
-    per.on('request',r=>{if(r.method()==='POST'&&r.url().endsWith('/commands'))submissions++})
-    await per.reload();await expect(per.getByTestId('command-track')).toBeVisible()
-    const restored=await playerView(per)
-    expect(restored.playerId).toBe(accepted.playerId)
-    // Account for authoritative ticks during navigation; the command is immutable until execution.
-    const slot=2-(restored.continuous.tick-accepted.continuous.tick)
-    expect(slot).toBeGreaterThanOrEqual(0)
-    expect(restored.continuous.queue[slot]).toBe('LASER')
-    await expect(per.getByTestId(`slot-${slot+1}`)).toContainText('LASER')
-    expect((await playerView(alice)).continuous.queue).toEqual([null,null,null,null,null])
-    expect(submissions).toBe(0)
-  })
+test('reload restores the authoritative private queue without submitting commands again',async({page})=>{
+  // Hold the server tick here: live ticking and acceptance are covered separately.
+  const state=playerSnapshot();state.continuous.queue=[null,null,'LASER',null,null]
+  let submissions=0
+  page.on('request',r=>{if(r.method()==='POST'&&r.url().endsWith('/commands'))submissions++})
+  await openSnapshot(page,state)
+  await expect(page.getByTestId('slot-3')).toContainText('LASER')
+  const response=page.waitForResponse(r=>r.request().method()==='GET'&&r.url().endsWith(`/players/${state.playerId}`))
+  await page.reload()
+  expect((await (await response).json()).playerId).toBe(state.playerId)
+  await expect(page.getByTestId('player-vehicle')).toHaveAttribute('data-player-id',state.playerId)
+  await expect(page.getByTestId('slot-3')).toContainText('LASER')
+  for(const slot of [1,2])await expect(page.getByTestId(`slot-${slot}`)).toContainText('NOP')
+  for(const slot of [4,5])await expect(page.getByTestId(`slot-${slot}`)).toContainText(slot===4?'Nästa':'Ledig')
+  await expect(page.getByTestId('command-track').getByRole('button')).toHaveCount(0)
+  expect((await sessionFor(page)).playerId).toBe(state.playerId)
+  expect(submissions).toBe(0)
 })
 
 test('reload leaves tick advancement with the server and never requests a next round',async({browser})=>{
