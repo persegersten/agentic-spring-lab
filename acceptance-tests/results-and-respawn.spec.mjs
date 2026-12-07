@@ -1,55 +1,29 @@
 import { expect, test } from './gameplay-test.mjs'
+import { playerSnapshot, openSnapshot } from './snapshot-fixture.mjs'
 
-const gameId = '10000000-0000-0000-0000-000000000001'
-const playerId = '20000000-0000-0000-0000-000000000001'
-const otherId = '20000000-0000-0000-0000-000000000002'
-const configuration = { maxPlayers: 2, programSize: 5, planningTimeoutSeconds: 30,
-  joinTimeoutSeconds: 60, roundLimit: 6, checkpointScore: 2, crashPenalty: -1, pushCrashScore: 1 }
-const board = { width: 5, height: 5, walls: [], pits: [], checkpoints: [], spawnPoints: [
-  { position: { x: 0, y: 0 }, orientation: 'EAST' },
-  { position: { x: 1, y: 0 }, orientation: 'SOUTH' },
-] }
-const players = [
-  { id: playerId, name: 'Per', score: 7, visitedCheckpoints: ['a'], crashes: 2 },
-  { id: otherId, name: 'Alice', score: 7, visitedCheckpoints: ['a'], crashes: 2 },
-]
-
-async function openPlayer(page, state) {
-  await page.addInitScript(session => localStorage.setItem(`wreckage-session:${session.gameId}`, JSON.stringify(session)),
-    { gameId, playerId, token: 'test-token' })
-  await page.route(`**/games/${gameId}/players/${playerId}`, route => route.fulfill({ json: state }))
-  await page.goto(`/game/${gameId}`)
-}
-
-test('finished game shows authoritative shared placements and scores', async ({ page }) => {
-  await openPlayer(page, {
-    id: gameId, playerId, status: 'FINISHED', roundLimit: 6, configuration, players, board, vehicles: [], round: null,
-    placements: [
-      { playerId, placement: 1, score: 7, checkpointsVisited: 1, crashes: 2, winner: true },
-      { playerId: otherId, placement: 1, score: 7, checkpointsVisited: 1, crashes: 2, winner: true },
-    ],
-  })
-
-  await expect(page.getByRole('heading', { name: 'Match finished' })).toBeVisible()
-  await expect(page.getByText('Winners: Per, Alice')).toBeVisible()
-  await expect(page.getByTestId('draw-result')).toHaveText('Draw')
-  await expect(page.getByTestId('player-placement')).toHaveText(['1', '1'])
-  await expect(page.getByTestId('player-score')).toHaveText(['7', '7'])
+test('finished game shows authoritative shared placements and flag counts, hiding internal scores',async({page})=>{
+  const state=playerSnapshot();state.status='FINISHED'
+  state.board.checkpoints=[{id:'CP1',order:1,position:{x:1,y:1}},{id:'CP2',order:2,position:{x:2,y:1}}]
+  state.players=[{...state.players[0],score:37,crashes:9,visitedCheckpoints:['CP1'],capturedCheckpoints:1},
+    {...state.players[0],id:'other',name:'Alice',score:2,crashes:3,visitedCheckpoints:['CP2'],capturedCheckpoints:1}]
+  state.placements=[{playerId:'local',placement:1,winner:true},{playerId:'other',placement:1,winner:true}]
+  await openSnapshot(page,state)
+  await expect(page.locator('h1 span')).toHaveText('Slut')
+  await expect(page.getByTestId('draw-result')).toContainText('Delad vinst')
+  await expect(page.getByTestId('player-placement')).toHaveText(['1','1'])
+  await expect(page.getByTestId('player-score')).toHaveText(['1','1'])
+  await expect(page.getByLabel('Vinnare',{exact:true})).toHaveCount(2)
+  await expect(page.getByTestId('final-standings')).not.toContainText('37')
+  await expect(page.getByTestId('final-standings')).not.toContainText('Krascher')
 })
 
-test('crashed player is waiting for respawn and does not receive a program', async ({ page }) => {
-  const crashed = { id: 'vehicle-1', playerId, x: -1, y: 0, direction: 'EAST',
-    status: 'CRASHED', spawnPoint: { x: 0, y: 0 }, spawnOrientation: 'EAST' }
-  const active = { id: 'vehicle-2', playerId: otherId, x: 0, y: 0, direction: 'SOUTH',
-    status: 'ACTIVE', spawnPoint: { x: 1, y: 0 }, spawnOrientation: 'SOUTH' }
-  await openPlayer(page, {
-    id: gameId, playerId, status: 'RUNNING', roundLimit: 6, configuration, players, board, vehicles: [crashed, active], placements: [],
-    round: { program: [], state: { number: 2, phase: 'PLANNING', planningDeadline: '2099-01-01T00:00:00Z',
-      ready: { [otherId]: false }, initiative: [otherId], initialVehicles: [active], initialScores: {},
-      startEvents: [], playback: [] } },
-  })
-
-  await expect(page.getByText('Kraschad – väntar på respawn')).toBeVisible()
-  await expect(page.getByRole('heading', { name: 'Du har kraschat' })).toBeVisible()
-  await expect(page.getByRole('button', { name: 'Lås program' })).not.toBeVisible()
+test('crashed player cannot submit commands and authoritative respawn restores the same player',async({page})=>{
+  const state=playerSnapshot();state.vehicles[0].status='CRASHED'
+  await openSnapshot(page,state)
+  await expect(page.getByTestId('queue-status')).toContainText('Kraschad')
+  await expect(page.getByRole('button',{name:'Framåt',exact:true})).toBeDisabled()
+  await expect(page.getByTestId('player-vehicle')).toHaveCount(0)
+  state.vehicles[0].status='ACTIVE';state.continuous.tick++;state.continuous.revision++
+  await expect(page.getByTestId('player-vehicle')).toHaveAttribute('data-player-id','local')
+  await expect(page.getByRole('button',{name:'Framåt',exact:true})).toBeEnabled()
 })

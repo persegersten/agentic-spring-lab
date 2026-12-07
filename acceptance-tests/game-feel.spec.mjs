@@ -198,7 +198,8 @@ async function recordM1Frames(page) {
       const robot = document.querySelector('[data-testid="player-vehicle"]')
       const direction = robot.querySelector('.vehicle-direction')
       window.m1Frames.push({ x: robot.getBoundingClientRect().left, direction: getComputedStyle(direction).transform,
-        recoil: getComputedStyle(robot.querySelector('.vehicle-recoil')).transform })
+        recoil: getComputedStyle(robot.querySelector('.vehicle-recoil')).transform,
+        impact: robot.querySelector('.vehicle-recoil').dataset.impact === 'true' })
       if (window.m1Frames.length < 300) requestAnimationFrame(sample)
       else observer.disconnect()
     }
@@ -249,7 +250,7 @@ test('M1: collision recoil preserves the authoritative vehicle coordinates', asy
   await recordM1Frames(page)
   const before = await page.getByTestId('player-vehicle').boundingBox()
   game.next([game.event('MOVE_BLOCKED', 1, {newPosition:{x:1,y:1}})])
-  await expect(page.locator('.vehicle-recoil')).toHaveAttribute('data-impact','true')
+  await expect.poll(() => page.evaluate(() => window.m1Frames.some(frame => frame.impact))).toBe(true)
   await expect(page.locator('.tick-board')).toHaveClass(/timeline-snap/)
   const frames = await page.evaluate(() => window.m1Frames)
   expect(new Set(frames.map(frame => frame.recoil)).size).toBeGreaterThan(2)

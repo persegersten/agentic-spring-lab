@@ -1,0 +1,147 @@
+# Acceptance suite recovery evidence
+
+## Baseline comparison
+
+Starting revision `e04ab3f`; pre-instructions baseline `1a3e2ca`.
+The 41 cases from `/tmp/wreckage-instructions-full.log` were selected by exact
+file/title and discovered independently on both archived revisions (41/11 files
+each). Each archive used its own version of the tests and helpers, shared installed
+dependencies, Chromium, three workers, zero retries, and fresh in-memory,
+deterministic backend and Vite servers. Ports were 18090/15176 and 18091/15177.
+No test source was transplanted between revisions. Backend sources were identical.
+Both historical launchers were bypassed in the temporary comparison configs with
+`bash mvnw -o -q spring-boot:run`, the same test profiles and capacity 200. This
+explicit harness adjustment handles the non-executable wrapper equally on both
+revisions; it does not change application or test behavior.
+
+Baseline: **35 failed, six passed**. Starting revision: **37 failed, four passed**.
+The two differing cases intercepted removed OGG URLs; neither intercepted the real
+MP3. Their baseline passes raced the real MP3 decode. They are invalid tests, not
+evidence that instructions broke audio. The repaired checks intercept the configured
+asset and wait for its request/failure before asserting silence.
+
+Artifacts retained locally under `/tmp/wreckage-green`: `baseline.log`, `head.log`,
+`baseline-report.json`, `head-report.json`, and the corresponding `*-artifacts`
+folders contain screenshots, videos and traces. `recorded-failures.json` records
+the exact selection. Those temporary paths are local evidence, not required inputs
+to the checked-in runner.
+
+## Per-case classification
+
+“Both fail” is baseline/current, including timeout results. Classification uses
+the observed failure and current game rules, rather than equal totals alone.
+
+| File / original case | Baseline → current | Cause and replacement |
+| --- | --- | --- |
+| `background-music.spec.mjs` — failed music leaves real sound effects and command submission usable (invalid) | passed → failed | Obsolete OGG URLs/durations. Use current MP3 files and real playback generations; hold/fail the next actual phase load. |
+| `background-music.spec.mjs` — a delayed music load cannot play after finishing or a later gesture | passed → failed | Obsolete OGG URLs/durations. Use current MP3 files and real playback generations; hold/fail the next actual phase load. |
+| `background-music.spec.mjs` — both clients follow all four flag phases with sequential fades and unchanged ownership-transfer playback | failed → failed | Obsolete OGG URLs/durations. Use current MP3 files and real playback generations; hold/fail the next actual phase load. |
+| `background-music.spec.mjs` — rapid captures replace fade-out and fade-in targets without playing skipped tracks | failed → failed | Obsolete OGG URLs/durations. Use current MP3 files and real playback generations; hold/fail the next actual phase load. |
+| `background-music.spec.mjs` — multiple captures in one snapshot select only the latest authoritative phase | failed → failed | Obsolete OGG URLs/durations. Use current MP3 files and real playback generations; hold/fail the next actual phase load. |
+| `background-music.spec.mjs` — terminal state cancels a pending phase transition (finish) | failed → failed | Obsolete OGG URLs/durations. Use current MP3 files and real playback generations; hold/fail the next actual phase load. |
+| `background-music.spec.mjs` — terminal state cancels a pending phase transition (leave) | failed → failed | Obsolete OGG URLs/durations. Use current MP3 files and real playback generations; hold/fail the next actual phase load. |
+| `background-music.spec.mjs` — a superseded delayed load cannot interrupt the current phase | failed → failed | Obsolete OGG URLs/durations. Use current MP3 files and real playback generations; hold/fail the next actual phase load. |
+| `background-music.spec.mjs` — failed later music is silent while commands and subsequent valid phases keep working | failed → failed | Obsolete OGG URLs/durations. Use current MP3 files and real playback generations; hold/fail the next actual phase load. |
+| `background-music.spec.mjs` — direct loading and recovery use the current phase without restarting unchanged music | failed → failed | Obsolete OGG URLs/durations. Use current MP3 files and real playback generations; hold/fail the next actual phase load. |
+| `background-music.spec.mjs` — a delayed real browser unlock starts only the latest authoritative phase | failed → failed | Obsolete OGG URLs/durations. Use current MP3 files and real playback generations; hold/fail the next actual phase load. |
+| `background-music.spec.mjs` — HTML5 phase transitions remain sequential and respect controls during fades | failed → failed | Obsolete OGG URLs/durations. Use current MP3 files and real playback generations; hold/fail the next actual phase load. |
+| `background-music.spec.mjs` — live triumph plays once for winner and other observer; all observers receive victory instead of completion (shared=false) | passed → passed | Passed on both; retain existing checks. |
+| `background-music.spec.mjs` — blocked live triumph stays skipped after settings and gestures (gesture) | passed → passed | Passed on both; retain existing checks. |
+| `background-music.spec.mjs` — pending triumph cannot start after cancellation or retry after failure (failure) | passed → passed | Passed on both; retain existing checks. |
+| `background-music.spec.mjs` — live finish replaces a pending phase load and leaving an audible finale cleans up | timedOut → timedOut | Obsolete OGG URLs/durations. Use current MP3 files and real playback generations; hold/fail the next actual phase load. |
+| `background-music.spec.mjs` — shared victory waits for final visual playback while triumph keeps its original timing | failed → failed | Timing: audible MP3 decode can finish after visual settlement. Check finale request before settlement and victory effect after settlement independently. |
+| `basic-game-view.spec.mjs` — all players see the same server-owned game board in planning | failed → failed | Retired planning labels / incomplete continuous snapshot. Preserve board agreement, all cardinal orientations and cumulative rotation. |
+| `basic-game-view.spec.mjs` — robot barrels point in the server forward direction | failed → failed | Retired planning labels / incomplete continuous snapshot. Preserve board agreement, all cardinal orientations and cumulative rotation. |
+| `complete-match.spec.mjs` — two players complete a deterministic authoritative match | failed → failed | Seven-round completion retired. Drive real continuous match to all four owned flags and verify shared final state/reload. |
+| `edge-wall-blocking.spec.mjs` — an edge wall visibly blocks authoritative vehicle movement | failed → failed | Retired program submission. Wait for execution tick of reverse command and assert authoritative wall block on both clients. |
+| `game-feel.spec.mjs` — M1: enabling reduced motion stops an active robot and conveyor tween immediately | passed → passed | Passed on both; retain reduced-motion check. |
+| `game-round.spec.mjs` — players select five of eight private programming cards and reorder them | failed → failed | Private hand/reordering retired. Verify immutable accepted queue and isolation between players. |
+| `lobby-start.spec.mjs` — the host starts planning for every connected player | failed → failed | Retired planning labels / deterministic fixture has no obstacles. Preserve host authority, dimensions, stable geometry and late-join rejection. |
+| `lobby-start.spec.mjs` — the lobby starts and renders a stable Random Corridors board | failed → failed | Retired planning labels / deterministic fixture has no obstacles. Preserve host authority, dimensions, stable geometry and late-join rejection. |
+| `lobby-start.spec.mjs` — a waiting lobby stays open until the host starts and then rejects late joins | timedOut → timedOut | Retired planning labels / deterministic fixture has no obstacles. Preserve host authority, dimensions, stable geometry and late-join rejection. |
+| `reconnect-state-recovery.spec.mjs` — reload during planning restores map, round and private planning state | failed → failed | Retired private hand/program/round transitions. Preserve session, map, accepted queue, shield, peer continuity and server-owned ticks. |
+| `reconnect-state-recovery.spec.mjs` — a temporary player disconnect does not change another players state | failed → failed | Retired private hand/program/round transitions. Preserve session, map, accepted queue, shield, peer continuity and server-owned ticks. |
+| `reconnect-state-recovery.spec.mjs` — reload restores a locked private program | failed → failed | Retired private hand/program/round transitions. Preserve session, map, accepted queue, shield, peer continuity and server-owned ticks. |
+| `reconnect-state-recovery.spec.mjs` — reload after automatic round transition does not advance twice | failed → failed | Retired private hand/program/round transitions. Preserve session, map, accepted queue, shield, peer continuity and server-owned ticks. |
+| `results-and-respawn.spec.mjs` — finished game shows authoritative shared placements and scores | failed → failed | Incomplete snapshots and retired score/program UI. Preserve shared placements, flag counts, crash gating and respawn identity. |
+| `results-and-respawn.spec.mjs` — crashed player is waiting for respawn and does not receive a program | failed → failed | Incomplete snapshots and retired score/program UI. Preserve shared placements, flag counts, crash gating and respawn identity. |
+| `round-playback.spec.mjs` — players receive and play the same server ordered event sequence | failed → failed | Retired round controls/debug UI and incomplete snapshots. Preserve ordered moves, queue execution, crash, conveyor, finish and laser visuals at consecutive ticks. |
+| `round-playback.spec.mjs` — local program stays read-only and follows authoritative registers through playback | failed → failed | Retired round controls/debug UI and incomplete snapshots. Preserve ordered moves, queue execution, crash, conveyor, finish and laser visuals at consecutive ticks. |
+| `round-playback.spec.mjs` — playback stays paused and automatically starts the next round when finished | failed → failed | Retired round controls/debug UI and incomplete snapshots. Preserve ordered moves, queue execution, crash, conveyor, finish and laser visuals at consecutive ticks. |
+| `round-playback.spec.mjs` — playback removes a vehicle exactly when its crash event is reached | failed → failed | Retired round controls/debug UI and incomplete snapshots. Preserve ordered moves, queue execution, crash, conveyor, finish and laser visuals at consecutive ticks. |
+| `round-playback.spec.mjs` — programming-card Laser renders its beam and both displacement steps | failed → failed | Retired round controls/debug UI and incomplete snapshots. Preserve ordered moves, queue execution, crash, conveyor, finish and laser visuals at consecutive ticks. |
+| `round-playback.spec.mjs` — finishing the last round does not request another round | failed → failed | Retired round controls/debug UI and incomplete snapshots. Preserve ordered moves, queue execution, crash, conveyor, finish and laser visuals at consecutive ticks. |
+| `round-playback.spec.mjs` — playback visibly applies a conveyor event | failed → failed | Retired round controls/debug UI and incomplete snapshots. Preserve ordered moves, queue execution, crash, conveyor, finish and laser visuals at consecutive ticks. |
+| `scoring.spec.mjs` — score table follows authoritative score events and shows checkpoint progress | failed → failed | Incomplete snapshots and retired internal-point UI. Verify flag capture and hidden internal control-point scores with valid ticks. |
+| `scoring.spec.mjs` — control point is visible and its round-end event updates score after the final conveyor | failed → failed | Incomplete snapshots and retired internal-point UI. Verify flag capture and hidden internal control-point scores with valid ticks. |
+
+## Coverage changes
+
+No test is skipped or quarantined. No product mechanics or asset choices are
+changed. The removed hand selection/reordering, register display, manual pause,
+clipboard debug panels and client-owned next-round UI belonged to retired gameplay.
+Their tests now exercise the corresponding current queue and bounded tick playback.
+Laser expectations follow the documented single-tile push plus cardinal turn.
+Player standings use flags, including shared ranks; internal points/crashes stay
+hidden. Recovery tests allow server ticks to continue during navigation rather than
+requiring the game to stop at a round boundary.
+
+## Runner and timing repairs
+
+The checked-in launcher uses `bash ./mvnw`. All three configurations disable
+retries and reuse, and run one worker. The default frontend uses an explicit port
+and `--strictPort`; the test backend allows 200 concurrent matches. `test:all`
+runs all three configurations sequentially with their own fresh servers.
+
+Initial targeted run: 45/51 music checks passed; six failures guided the real-asset
+load interception and phase observation fixes. Next repair run: 70/76 passed;
+two trace errors and four replacement-test synchronization errors remained.
+The focused follow-up passed the orientation, full match, ordered two-observer
+playback and phase checks, but overall deadlines interrupted two long finale
+checks and the wall check. Traces showed the finale assertions completing near
+the test deadline; interrupted cleanup also produced truncated ZIP errors.
+A discovery command shared the artifact directory during the earlier run, so
+those interrupted artifacts are not used as correctness evidence.
+
+Browser concurrency was reduced from three to one to avoid resource contention
+(the host load reached 17). The wall scenario retains its original 45-second
+budget. The long two-observer finale flow has a 90-second total budget; its
+individual fade/effect and cancellation assertions remain intact. Playback order
+is captured by a DOM observer so checking the second client cannot miss its short
+intermediate state. Accepted-command checks await navigation readiness. Mock
+orientation changes increment the authoritative revision. None of these repairs
+retries a failing test or changes the game rules.
+
+The final serial focus run passed six of seven checks (including both live-finale
+variants, all phase transitions, cardinal rotation, a full match and two-client
+playback). The remaining wall check was corrected after trace inspection proved
+walls deliberately emit no movement event. It now captures `lastExecutedCommand`
+for the submitted reverse, verifies the execution tick and unchanged active robot
+on both clients. Its final focused run passed (1/1). A later NOP snapshot cannot
+substitute for the execution response.
+
+## Additional failures found by the complete run
+
+The first complete-run attempt stopped at the default configuration: **244/246
+passed**, with failures in the replacement live queue test and the unchanged M1
+recoil test. The next configuration and second pass were not launched. Its log
+is retained as `/tmp/wreckage-green/full-1.log`.
+
+The queue test incorrectly required three UI clicks to finish within one real
+tick; a legitimate shift produced `LASER, REVERSE_1, null` in slots 3–5. It now
+uses one confirmed command for private-queue and read-only-display coverage.
+The existing deterministic `command-queue` scenarios still verify three accepted
+commands, first-open destinations, a full queue and disabled command buttons.
+
+The recoil test directly polled a transient `data-impact` flag and could miss its
+short lifetime. It now records that flag in the existing animation-frame history,
+while retaining assertions for multiple distinct recoil transforms and unchanged
+robot coordinates. No animation behavior or duration was changed. The new
+focused check passed **2/2** (`timing.log`, 25.5 seconds).
+
+The complete two-pass gate was restarted after these source changes, with no
+retries and no skipped cases.
+
+## Validation
+
+Final complete-run results will be recorded here after execution.

@@ -1,33 +1,17 @@
-import { expect, test } from './gameplay-test.mjs'
-import { joinGame, startGame, withPlayerPages } from './player-pages.mjs'
+import { expect,test } from './gameplay-test.mjs'
+import { createMatch,appendCommands,playerView,sessionFor,withPlayerPages } from './player-pages.mjs'
 
-test('players select five of eight private programming cards and reorder them', async ({ browser }) => {
-  await withPlayerPages(browser, ['alice', 'bob'], async ({ alice, bob }) => {
-    await alice.goto('/'); await alice.getByRole('button', { name: 'Bjud in till nytt spel', exact: true }).click()
-    const gameLink = await alice.getByLabel('Spellänk', { exact: true }).inputValue(); await joinGame(alice, 'Alice')
-    await bob.goto(gameLink); await joinGame(bob, 'Bob'); await startGame(alice)
-
-    const slots = alice.getByTestId('program-slot')
-    const hand = alice.getByTestId('command-card')
-    await expect(slots).toHaveCount(5)
-    await expect(hand).toHaveCount(8)
-    await expect(alice.getByTestId('lock-program')).toBeDisabled()
-
-    for (let index = 0; index < 5; index++) {
-      await alice.locator('[data-testid="command-card"]:enabled').first().dblclick()
-      await expect(alice.getByRole('status')).toHaveCount(0)
-    }
-    await expect(alice.getByTestId('lock-program')).toBeEnabled()
-    const before = await slots.evaluateAll(items => items.map(item => item.dataset.command))
-    await slots.nth(4).dragTo(slots.nth(0))
-    await expect(alice.getByRole('status')).toHaveCount(0)
-    const after = await slots.evaluateAll(items => items.map(item => item.dataset.command))
-    expect(after).toEqual([before[4], ...before.slice(0, 4)])
-
-    await alice.getByTestId('lock-program').click()
-    await expect(alice.getByRole('button', { name: 'Program låst', exact: true })).toBeDisabled()
-    await expect(bob.getByTestId('player-ready-state').filter({ hasText: 'Alice' })).toContainText('Redo')
-    await expect(bob.getByTestId('command-card')).toHaveCount(8)
-    await expect(bob.locator('[data-testid="program-slot"][data-filled="true"]')).toHaveCount(0)
+test('accepted commands are immutable and each player sees only their own future queue',async({browser})=>{
+  await withPlayerPages(browser,['per','alice'],async({per,alice})=>{
+    await createMatch(per,alice)
+    const receipt=await appendCommands(per,['Laser'])
+    expect(receipt.continuous.queue).toEqual([null,null,'LASER',null,null])
+    await expect(per.getByTestId('command-track').getByRole('button')).toHaveCount(0)
+    const other=await playerView(alice);expect(other.continuous.queue).toEqual([null,null,null,null,null])
+    for(const slot of [3,4,5])await expect(alice.getByTestId(`slot-${slot}`)).toContainText(slot===3?'Nästa':'Ledig')
+    const owner=await sessionFor(per),peer=await sessionFor(alice)
+    const denied=await alice.request.get(`/games/${owner.gameId}/players/${owner.playerId}`,{headers:{'X-Player-Token':peer.token}})
+    expect(denied.status()).toBe(403)
+    await expect(per.getByRole('button',{name:'Lås program',exact:true})).toHaveCount(0)
   })
 })

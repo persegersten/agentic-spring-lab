@@ -18,21 +18,26 @@ Then run the tests:
 npm test
 ```
 
-This runs game creation, planning, multiplayer, and lobby-bot scenarios. The bot
-scenario verifies that a player can add automated opponents and complete rounds
-without opening browsers for them.
+This runs the default Chromium suite: continuous queues, multiplayer, lobby bots,
+audio, instructions, presentation and recovery through reload/reconnect.
 
-Playwright starts the Spring Boot backend with the disposable `in-memory`
-and `deterministic-e2e` profiles and starts the Vite development server
-automatically. The deterministic board retains the standard board dimensions
-and edge-wall fixture while allowing a fixed two-player program to cover a
-push, checkpoint score, reload, and final standings. If compatible
-servers are already running locally, Playwright reuses them. Set `BASE_URL` to
-run the browser against a different frontend URL:
+Run all three configurations (default, sequential flags/theft/limits, process
+recovery) with:
 
 ```bash
-BASE_URL=http://localhost:4173 npm test
+npm --prefix acceptance-tests run test:all
 ```
+
+All configurations disable retries and start fresh disposable local servers. They
+refuse to reuse a server already occupying their ports. The default configuration
+uses ports 8080/5173, one worker, and the `in-memory,deterministic-e2e` backend
+profiles. The test capacity is raised to 200 so scenarios that intentionally leave
+matches running do not exhaust the server. The deterministic board retains the
+standard dimensions and provides a known wall, pit, flags, conveyor and rotator.
+The complete-match scenario captures all four flags through continuous commands.
+Install backend and frontend dependencies as described in the root development
+documentation before running. The backend launcher invokes the Maven wrapper
+through Bash, so it does not depend on the wrapper's executable bit.
 
 ## Multiplayer scenarios
 

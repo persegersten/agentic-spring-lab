@@ -1,7 +1,7 @@
 import { expect, test } from './gameplay-test.mjs'
 import { joinGame, startGame, withPlayerPages } from './player-pages.mjs'
 
-test('the host starts planning for every connected player', async ({ browser }) => {
+test('the host starts continuous play for every connected player', async ({ browser }) => {
   await withPlayerPages(browser, ['alice', 'bob', 'charlie', 'dana'], async players => {
     const { alice, bob, charlie, dana } = players
     await alice.goto('/')
@@ -23,13 +23,13 @@ test('the host starts planning for every connected player', async ({ browser }) 
     await startGame(alice)
 
     await Promise.all([alice, bob, charlie, dana].map(page =>
-      expect(page.getByRole('heading', { name: 'Planering', exact: true })).toBeVisible()
+      expect(page.locator('h1 span')).toBeVisible()
     ))
     for (const page of [alice, bob, charlie, dana]) {
       await expect(page).toHaveURL(gameLink.replace(/\/lobby$/, ''))
       await expect(page.getByTestId('game-board')).toHaveAttribute('data-width', '12')
       await expect(page.getByTestId('game-board')).toHaveAttribute('data-height', '12')
-      await expect(page.getByTestId('round-progress')).toContainText('Round 1 / 6')
+      await expect(page.locator('h1 span')).toHaveText('Spelar')
     }
   })
 })
@@ -45,21 +45,22 @@ test('the lobby starts and renders a stable Random Corridors board', async ({ br
     await startGame(alice)
 
     for (const page of [alice, bob]) {
-      await expect(page.getByRole('heading', { name: 'Planering', exact: true })).toBeVisible()
+      await expect(page.locator('h1 span')).toBeVisible()
       await expect(page.getByTestId('game-board')).toHaveAttribute('data-width', '10')
       await expect(page.getByTestId('game-board')).toHaveAttribute('data-height', '10')
       await expect(page.getByTestId('board-checkpoint')).toHaveCount(4)
       await expect.poll(() => page.getByTestId('board-checkpoint').evaluateAll(checkpoints =>
         checkpoints.map(checkpoint => checkpoint.dataset.checkpointId))).toEqual(['CP1', 'CP2', 'CP3', 'CP4'])
-      await expect(page.getByTestId('board-obstacle').first()).toBeVisible()
+      await expect(page.getByTestId('board-pit')).toHaveCount(1)
       await expect(page.getByTestId('player-vehicle')).toHaveCount(2)
-      await expect(page.getByTestId('checkpoint-progress')).toContainText('0 / 4')
+      await expect(page.getByTestId('checkpoint-progress').first()).toContainText('0 / 4')
     }
 
-    const beforeReload = await alice.getByTestId('game-board').evaluate(board => board.innerHTML)
+    const geometry=page=>page.getByTestId('game-board').evaluate(board=>Array.from(board.querySelectorAll('[data-testid^="board-"]')).map(el=>({...el.dataset})))
+    const beforeReload = await geometry(alice)
     await alice.reload()
-    await expect(alice.getByRole('heading', { name: 'Planering', exact: true })).toBeVisible()
-    await expect.poll(() => alice.getByTestId('game-board').evaluate(board => board.innerHTML)).toBe(beforeReload)
+    await expect(alice.locator('h1 span')).toBeVisible()
+    await expect.poll(() => geometry(alice)).toEqual(beforeReload)
   })
 })
 
@@ -80,7 +81,7 @@ test('a waiting lobby stays open until the host starts and then rejects late joi
     await startGame(alice)
 
     await Promise.all([alice, bob].map(page =>
-      expect(page.getByRole('heading', { name: 'Planering', exact: true })).toBeVisible({ timeout: 20_000 })
+      expect(page.locator('h1 span')).toBeVisible({ timeout: 20_000 })
     ))
 
     await expect(alice.getByTestId('game-board')).toHaveAttribute('data-width', '10')

@@ -1,5 +1,5 @@
 import { expect, test } from './gameplay-test.mjs'
-import { fillProgram, joinGame, startGame, withPlayerPages } from './player-pages.mjs'
+import { createMatch, appendCommands, playerView, sessionFor, joinGame, withPlayerPages } from './player-pages.mjs'
 
 test('a player reloads the waiting lobby as the same player', async ({ page }) => {
   await page.goto('/')
@@ -23,108 +23,69 @@ test('a player reloads the waiting lobby as the same player', async ({ page }) =
   await expect(page.getByRole('button', { name: 'Starta spelet', exact: true })).toBeDisabled()
 })
 
-test('reload during planning restores map, round and private planning state', async ({ browser }) => {
-  await withPlayerPages(browser, ['per', 'alice'], async ({ per, alice }) => {
-    await per.goto('/')
-    await per.getByRole('button', { name: 'Bjud in till nytt spel', exact: true }).click()
-    const gameLink = await per.getByLabel('Spellänk', { exact: true }).inputValue()
-    await joinGame(per, 'Per')
-    await alice.goto(gameLink)
-    await joinGame(alice, 'Alice')
-    await startGame(per)
-
-    await expect(per.getByRole('heading', { name: 'Planering', exact: true })).toBeVisible()
-    const perVehicle = per.getByTestId('player-vehicle').filter({ hasText: 'Per' })
-    const playerId = await perVehicle.getAttribute('data-player-id')
-    await per.locator('[data-testid="command-card"][data-command="TURN_LEFT"]').first().dblclick()
-    await expect(per.getByRole('status')).toHaveCount(0)
-    await per.getByTestId('use-shield').check()
-    await expect(per.getByRole('status')).toHaveCount(0)
-
+test('reload restores map, identity and server-confirmed shield state',async({browser})=>{
+  await withPlayerPages(browser,['per','alice'],async({per,alice})=>{
+    await createMatch(per,alice)
+    const before=await playerView(per)
+    const response=per.waitForResponse(r=>r.request().method()==='POST'&&r.url().endsWith('/shield'))
+    await per.getByTestId('activate-shield').click();expect((await response).ok()).toBe(true)
     await per.reload()
-
-    await expect(per.getByTestId('game-board')).toHaveAttribute('data-width', '10')
-    await expect(per.getByTestId('board-pit')).toHaveAttribute('data-x', '4')
-    await expect(per.getByTestId('round-number')).toHaveText('Round 1')
-    await expect(per.getByTestId('game-phase')).toHaveText('Fas PLANNING')
-    await expect(per.getByTestId('player-vehicle').filter({ hasText: 'Per' }))
-      .toHaveAttribute('data-player-id', playerId)
-    await expect(per.getByTestId('program-slot').nth(0)).toHaveAttribute('data-command', 'TURN_LEFT')
-    await expect(per.getByTestId('program-slot').nth(0)).toHaveAttribute('data-filled', 'true')
-    await expect(per.getByTestId('selected-shield')).toHaveText('Shield vald')
+    await expect(per.getByTestId('game-board')).toHaveAttribute('data-width','10')
+    await expect(per.getByTestId('board-pit')).toHaveAttribute('data-x','4')
+    expect((await sessionFor(per)).playerId).toBe(before.playerId)
+    const after=await playerView(per);expect(after.shieldAvailable).toBe(false);expect(after.board).toEqual(before.board)
+    await expect(per.getByTestId('activate-shield')).toBeDisabled()
+    await expect(per.getByTestId('shield-status')).toHaveText(/Startar nästa tick|Aktiv|Förbrukad/)
   })
 })
 
-test('a temporary player disconnect does not change another players state', async ({ browser }) => {
-  await withPlayerPages(browser, ['per', 'alice'], async ({ per, alice }) => {
-    await per.goto('/')
-    await per.getByRole('button', { name: 'Bjud in till nytt spel', exact: true }).click()
-    const gameLink = await per.getByLabel('Spellänk', { exact: true }).inputValue()
-    await joinGame(per, 'Per')
-    await alice.goto(gameLink)
-    await joinGame(alice, 'Alice')
-    await startGame(per)
-    await expect(alice.getByRole('heading', { name: 'Planering', exact: true })).toBeVisible()
-    const positionsBefore = await alice.getByTestId('player-vehicle').evaluateAll(vehicles =>
-      vehicles.map(vehicle => `${vehicle.dataset.playerId}:${vehicle.dataset.x}:${vehicle.dataset.y}`).sort())
-
+test('another player keeps ticking and accepting commands while one player disconnects',async({browser})=>{
+  await withPlayerPages(browser,['per','alice'],async({per,alice})=>{
+    await createMatch(per,alice)
+    const before=await playerView(alice)
     await per.context().setOffline(true)
-    await alice.reload()
-
-    await expect(alice.getByTestId('game-phase')).toHaveText('Fas PLANNING')
-    await expect(alice.getByTestId('player-vehicle')).toHaveCount(2)
-    const positionsAfter = await alice.getByTestId('player-vehicle').evaluateAll(vehicles =>
-      vehicles.map(vehicle => `${vehicle.dataset.playerId}:${vehicle.dataset.x}:${vehicle.dataset.y}`).sort())
-    expect(positionsAfter).toEqual(positionsBefore)
-    await expect(alice.getByTestId('command-card')).toHaveCount(8)
-    await expect(alice.locator('[data-testid="command-card"]:enabled').first()).toBeEnabled()
+    try {
+      await alice.reload();await expect(alice.getByTestId('player-vehicle')).toHaveCount(2)
+      await appendCommands(alice,['Laser'])
+      await expect.poll(async()=> (await playerView(alice)).continuous.tick,{timeout:10000}).toBeGreaterThan(before.continuous.tick)
+      const after=await playerView(alice)
+      expect(after.vehicles.map(v=>({id:v.id,x:v.x,y:v.y}))).toEqual(before.vehicles.map(v=>({id:v.id,x:v.x,y:v.y})))
+    } finally {await per.context().setOffline(false)}
+    await expect(per.getByTestId('game-board')).toBeVisible()
+    expect((await sessionFor(per)).playerId).toBe(before.players.find(p=>p.name==='Per').id)
   })
 })
 
-test('reload restores a locked private program', async ({ browser }) => {
-  await withPlayerPages(browser, ['per', 'alice'], async ({ per, alice }) => {
-    await per.goto('/')
-    await per.getByRole('button', { name: 'Bjud in till nytt spel', exact: true }).click()
-    const gameLink = await per.getByLabel('Spellänk', { exact: true }).inputValue()
-    await joinGame(per, 'Per')
-    await alice.goto(gameLink)
-    await joinGame(alice, 'Alice')
-    await startGame(per)
-    await expect(per.getByRole('heading', { name: 'Planering', exact: true })).toBeVisible()
-    await fillProgram(per)
-    await expect(per.getByRole('button', { name: 'Program låst', exact: true })).toBeDisabled()
-    const programBeforeReload = await per.getByTestId('program-slot').evaluateAll(slots => slots.map(slot => slot.getAttribute('data-command')))
-
-    await per.reload()
-
-    await expect(per.getByRole('button', { name: 'Program låst', exact: true })).toBeDisabled()
-    await expect.poll(() => per.getByTestId('program-slot').evaluateAll(slots => slots.map(slot => slot.getAttribute('data-command')))).toEqual(programBeforeReload)
-    await expect(per.getByTestId('program-slot').nth(0)).toHaveAttribute('data-filled', 'true')
+test('reload restores accepted private commands without submitting them twice',async({browser})=>{
+  await withPlayerPages(browser,['per','alice'],async({per,alice})=>{
+    await createMatch(per,alice)
+    const accepted=await appendCommands(per,['Laser'])
+    let submissions=0
+    per.on('request',r=>{if(r.method()==='POST'&&r.url().endsWith('/commands'))submissions++})
+    await per.reload();await expect(per.getByTestId('command-track')).toBeVisible()
+    const restored=await playerView(per)
+    expect(restored.playerId).toBe(accepted.playerId)
+    // Account for authoritative ticks during navigation; the command is immutable until execution.
+    const slot=2-(restored.continuous.tick-accepted.continuous.tick)
+    expect(slot).toBeGreaterThanOrEqual(0)
+    expect(restored.continuous.queue[slot]).toBe('LASER')
+    await expect(per.getByTestId(`slot-${slot+1}`)).toContainText('LASER')
+    expect((await playerView(alice)).continuous.queue).toEqual([null,null,null,null,null])
+    expect(submissions).toBe(0)
   })
 })
 
-test('reload after automatic round transition does not advance twice', async ({ browser }) => {
-  test.setTimeout(60_000)
-  await withPlayerPages(browser, ['per', 'alice'], async ({ per, alice }) => {
-    await per.goto('/')
-    await per.getByRole('button', { name: 'Bjud in till nytt spel', exact: true }).click()
-    const gameLink = await per.getByLabel('Spellänk', { exact: true }).inputValue()
-    await joinGame(per, 'Per')
-    await alice.goto(gameLink)
-    await joinGame(alice, 'Alice')
-    await startGame(per)
-    await expect(per.getByRole('heading', { name: 'Planering', exact: true })).toBeVisible()
-    await fillProgram(per)
-    await fillProgram(alice)
-    await expect(per.getByTestId('round-number')).toHaveText('Round 2', { timeout: 20_000 })
-
-    await per.reload()
-
-    await expect(per.getByTestId('round-number')).toHaveText('Round 2')
-    await expect(per.getByTestId('game-phase')).toHaveText('Fas PLANNING')
+test('reload leaves tick advancement with the server and never requests a next round',async({browser})=>{
+  await withPlayerPages(browser,['per','alice'],async({per,alice})=>{
+    await createMatch(per,alice)
+    const before=await playerView(per);let starts=0
+    per.on('request',r=>{if(r.method()==='POST'&&r.url().includes('/rounds'))starts++})
+    await expect.poll(async()=> (await playerView(per)).continuous.tick,{timeout:10000}).toBeGreaterThan(before.continuous.tick)
+    await per.reload();await expect(per.getByTestId('game-board')).toBeVisible()
+    const recovered=await playerView(per)
+    await expect.poll(async()=> (await playerView(per)).continuous.tick,{timeout:10000}).toBeGreaterThan(recovered.continuous.tick)
     await expect(per.getByTestId('player-vehicle')).toHaveCount(2)
-    await expect(per.getByRole('button', { name: 'Starta nästa runda', exact: true })).not.toBeVisible()
-    await per.waitForTimeout(2000)
-    await expect(per.getByTestId('round-number')).toHaveText('Round 2')
+    await expect(per.getByRole('button',{name:'Starta nästa runda',exact:true})).toHaveCount(0)
+    expect(starts).toBe(0)
   })
 })

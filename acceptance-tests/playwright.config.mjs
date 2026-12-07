@@ -7,7 +7,8 @@ export default defineConfig({
   testIgnore: ['**/sequential-flags.spec.mjs', '**/flag-recovery.spec.mjs', '**/final-flag.spec.mjs', '**/match-limit.spec.mjs', '**/laser-theft.spec.mjs'],
   fullyParallel: true,
   forbidOnly: Boolean(process.env.CI),
-  retries: process.env.CI ? 2 : 0,
+  retries: 0,
+  workers: 1,
   reporter: process.env.CI ? 'line' : [['list'], ['html', { open: 'never' }]],
   outputDir: 'test-results',
   use: {
@@ -26,13 +27,14 @@ export default defineConfig({
     {
       command: '../scripts/local-dev/start-backend.sh in-memory deterministic-e2e',
       url: 'http://127.0.0.1:8080/games/running',
-      reuseExistingServer: !process.env.CI,
+      env: { WRECKAGE_GAMES_MAX_CONCURRENT: '200' },
+      reuseExistingServer: false,
       timeout: 120_000,
     },
     {
-      command: 'npm --prefix ../frontend run dev -- --host 127.0.0.1',
+      command: 'npm --prefix ../frontend run dev -- --host 127.0.0.1 --port 5173 --strictPort',
       url: 'http://127.0.0.1:5173',
-      reuseExistingServer: !process.env.CI,
+      reuseExistingServer: false,
       timeout: 120_000,
     },
   ],
