@@ -21,12 +21,23 @@ npm test
 This runs the default Chromium suite: continuous queues, multiplayer, lobby bots,
 audio, instructions, presentation and recovery through reload/reconnect.
 
-Run all three configurations (default, sequential flags/theft/limits, process
-recovery) with:
+From the project root, run all three configurations (default, sequential
+flags/theft/limits, process recovery) with:
 
 ```bash
 npm --prefix acceptance-tests run test:all
 ```
+
+Keep the development machine awake during live scenarios: backend match deadlines
+use wall-clock time, so suspend can legitimately finish a game while browser
+monotonic test time is paused. On a Linux desktop, an optional temporary inhibitor
+can cover the complete run:
+
+```bash
+systemd-inhibit --what=idle:sleep --mode=block npm --prefix acceptance-tests run test:all
+```
+
+The inhibitor releases when the command exits; it does not change power settings.
 
 All configurations disable retries and start fresh disposable local servers. They
 refuse to reuse a server already occupying their ports. The default configuration

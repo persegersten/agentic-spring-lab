@@ -26,6 +26,11 @@ folders contain screenshots, videos and traces. `recorded-failures.json` records
 the exact selection. Those temporary paths are local evidence, not required inputs
 to the checked-in runner.
 
+Four recorded failures passed on both replays. Their original failure causes
+were not reproduced and remain unconfirmed; they are not classified as either
+pre-existing bugs or instructions regressions. All four checks remain enabled
+and included in the complete verification runs.
+
 ## Per-case classification
 
 “Both fail” is baseline/current, including timeout results. Classification uses
@@ -164,6 +169,69 @@ the command acknowledgment. Both terminal cases passed **2/2**
 (`terminal-fix.log`, 23.5 seconds). The Spec reviewer confirmed cancellation
 coverage remains intact and reported no additional findings.
 
+## Environment interruptions during final verification
+
+A run in `final-1.log` failed while loading a second observer: Chromium reported
+`ERR_NETWORK_CHANGED` for several Vite modules and displayed a blank page. The
+attempt was stopped and is not counted as green. Its trace and screenshots are
+retained in `/tmp/wreckage-green/network-change-artifacts`.
+
+A subsequent complete pass (`verified-1.log`) passed **279/279**: 246 default,
+31 flag/theft/limit and two recovery cases. The next default run
+(`verified-2.log`) passed 245/246; the live sequential-capture case correctly
+found a finished match and disabled commands. Trace inspection established an
+environment time discontinuity, rather than a game-rule failure:
+
+- Backend `serverTime` jumped from `06:39:45.432Z` to `07:02:40.599Z` on
+  2026-12-08, while the browser's monotonic interval was about 5.04 seconds.
+- The match deadline was `06:49:06.531Z`. Expiry and disabled commands were
+  therefore correct under the authoritative wall clock.
+- The trace and screenshots are retained in
+  `/tmp/wreckage-green/clock-jump-artifacts`.
+
+Those attempts do not satisfy two consecutive clean full passes. The gate was
+restarted with a command-scoped Linux idle/sleep inhibitor (`systemd-inhibit
+--what=idle:sleep --mode=block`). It releases automatically when the verification
+command exits. No game duration, time-limit rule, test assertion or retry setting
+was changed to accommodate sleep or a clock discontinuity.
+
 ## Validation
 
-Final complete-run results will be recorded here after execution.
+**Completion criterion met:** two consecutive complete clean passes on the same
+application and test revision (`6d64cef`), zero retries, zero failures, no added
+skips and fresh servers for each configuration. Only these documentation notes
+were edited during the successful gate.
+
+| Configuration | Pass 1 | Pass 2 |
+| --- | --- | --- |
+| Default Chromium | 246 passed (15.6m) | 246 passed (15.3m) |
+| Sequential flags, final flags, match limits and laser theft | 31 passed (4.7m) | 31 passed (4.6m) |
+| Retained-database process recovery | 2 passed (3.4m) | 2 passed (3.4m) |
+| **Total** | **279 passed** | **279 passed** |
+
+From the repository root, the successful command was:
+
+```bash
+systemd-inhibit --what=idle:sleep --mode=block --who='Wreckage acceptance tests' --why='Keep local verification awake so real match deadlines do not expire during suspend' bash -lc 'npm --prefix acceptance-tests run test:all > /tmp/wreckage-green/awake-1.log 2>&1 && npm --prefix acceptance-tests run test:all > /tmp/wreckage-green/awake-2.log 2>&1'
+```
+
+The enclosing command exited **0** and the temporary inhibitor released. Full
+logs are `/tmp/wreckage-green/awake-1.log` and `awake-2.log`. Expected proxy
+connection errors during deliberate backend stops in recovery cases do not
+represent failed tests; both recovery cases passed in both runs.
+
+Other checks executed successfully:
+
+- `npm --prefix frontend run build` (TypeScript plus production Vite build).
+- `npm --prefix frontend run lint`.
+- `bash -n scripts/local-dev/start-backend.sh`.
+- `git diff --check`.
+
+No backend game behavior or schema was changed, so no additional backend unit
+run was required. The complete acceptance configurations exercised the real
+backend, including process restart and retained H2 state. No production system was accessed or deployed, no production secrets were read,
+and nothing was pushed.
+
+Standards review: zero findings, including the follow-up fixes. Spec review:
+one P2 queue-restoration race, fixed and confirmed resolved; zero remaining
+findings. The terminal-audio follow-up was also confirmed to preserve coverage.
