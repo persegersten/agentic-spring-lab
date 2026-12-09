@@ -6,6 +6,7 @@ import { usePresentationTween } from '../presentation/usePresentationTween'
 import { LaserEffects } from './LaserEffects'
 import { Icon } from './Icon'
 import { flagOwnership } from './flagOwnership'
+import { FlagPennant } from './FlagPennant'
 import { BoardEffects } from './BoardEffects'
 import { isImpact } from '../presentation/timeline'
 import { describeEffect, type VisualEffect, type ShakeCue } from '../presentation/visualEffects'
@@ -67,7 +68,7 @@ const StaticBoard = memo(function StaticBoard({board, flags, activatingFlagId}: 
   {(board.obstacles??[]).map(p=><div className="obstacle" data-testid="board-obstacle" data-x={p.x} data-y={p.y} key={`${p.x}-${p.y}`} style={{left:`${p.x/board.width*100}%`,top:`${(board.height-1-p.y)/board.height*100}%`,width:`${100/board.width}%`,height:`${100/board.height}%`}} />)}
   {(board.conveyors??[]).map((c,i)=><div className="conveyor" data-testid="board-conveyor" data-x={c.position.x} data-y={c.position.y} data-direction={c.direction} key={i} style={{left:`${c.position.x/board.width*100}%`,top:`${(board.height-1-c.position.y)/board.height*100}%`,width:`${100/board.width}%`,height:`${100/board.height}%`}}><Icon name="FORWARD_1"/></div>)}
   {(board.rotators??[]).map((r,i)=><div className="rotator" data-testid="board-rotator" data-x={r.position.x} data-y={r.position.y} data-rotation={r.rotation} key={i} style={{left:`${r.position.x/board.width*100}%`,top:`${(board.height-1-r.position.y)/board.height*100}%`,width:`${100/board.width}%`,height:`${100/board.height}%`}}><Icon name={r.rotation==='CLOCKWISE'?'TURN_RIGHT':'TURN_LEFT'}/></div>)}
-  {flags.filter(c => !c.owner).map(c=><div className={`checkpoint checkpoint-${c.order}`} data-state={c.available ? 'available' : 'locked'} data-activating={c.id === activatingFlagId ? 'true' : undefined} aria-label={`Checkpoint ${c.order}`} data-testid="board-checkpoint" data-checkpoint-id={c.id} data-checkpoint-order={c.order} data-x={c.position.x} data-y={c.position.y} key={c.id} style={{left:`${c.position.x/board.width*100}%`,top:`${(board.height-1-c.position.y)/board.height*100}%`,width:`${100/board.width}%`,height:`${100/board.height}%`}}><span>{c.order}</span></div>)}
+  {flags.filter(c => !c.owner).map(c=><div className={`checkpoint checkpoint-${c.order}`} data-state={c.available ? 'available' : 'locked'} data-activating={c.id === activatingFlagId ? 'true' : undefined} aria-label={`Checkpoint ${c.order}`} data-testid="board-checkpoint" data-checkpoint-id={c.id} data-checkpoint-order={c.order} data-x={c.position.x} data-y={c.position.y} key={c.id} style={{left:`${c.position.x/board.width*100}%`,top:`${(board.height-1-c.position.y)/board.height*100}%`,width:`${100/board.width}%`,height:`${100/board.height}%`}}><FlagPennant order={c.order}/></div>)}
   {(board.controlPoints ?? []).map(p=><div className="control-point" aria-label={`Control point at ${p.x}, ${p.y}`} data-testid="board-control-point" data-x={p.x} data-y={p.y} key={`${p.x}-${p.y}`} style={{left:`${p.x/board.width*100}%`,top:`${(board.height-1-p.y)/board.height*100}%`,width:`${100/board.width}%`,height:`${100/board.height}%`}} />)}
  </>
 })

@@ -3,17 +3,17 @@ import { createPlayerContext, expect, test } from './gameplay-test.mjs'
 const flag = (page, id) => page.locator(`[data-testid="flag-status"][data-checkpoint-id="${id}"]`)
 const marker = (page, id) => page.locator(`[data-testid="board-checkpoint"][data-checkpoint-id="${id}"]`)
 
-async function scenario(browser, name, run) {
+async function scenario(browser, name, run, options) {
   const contexts = []
   try {
-    const context = await createPlayerContext(browser)
+    const context = await createPlayerContext(browser, options)
     contexts.push(context)
     const created = await context.request.post(`/games/test-fixtures/flags?scenario=${name}`)
     expect(created.ok(), `Fixture setup failed (${created.status()}): ${await created.text()}`).toBeTruthy()
     const fixture = await created.json()
     const pages = []
     for (const [index, session] of fixture.sessions.entries()) {
-      const playerContext = index === 0 ? context : await createPlayerContext(browser)
+      const playerContext = index === 0 ? context : await createPlayerContext(browser, options)
       if (index) contexts.push(playerContext)
       await playerContext.addInitScript(value => localStorage.setItem(`wreckage-session:${value.gameId}`, JSON.stringify(value)), session)
       const page = await playerContext.newPage()
@@ -50,21 +50,51 @@ async function scenario(browser, name, run) {
   }
 }
 
+test('numbered pennants share golden availability and muted locked status across players', async ({ browser }) => {
+  await scenario(browser, 'STANDING', async ({ pages }) => {
+    for (const page of pages) {
+      await page.emulateMedia({ reducedMotion: 'reduce' })
+      for (const order of [1, 2, 3, 4]) {
+        const id = `CP${order}`
+        await expect(marker(page, id)).toHaveText(String(order))
+        await expect(marker(page, id).getByRole('img', { name: `Flagga ${order}`, exact: true })).toBeVisible()
+        await expect(flag(page, id).getByRole('img', { name: `Flagga ${order}`, exact: true })).toBeVisible()
+        await expect(flag(page, id)).toContainText(String(order))
+        await expect(flag(page, id)).toContainText(order === 1 ? 'Tillgänglig' : 'Låst')
+        await expect(marker(page, id)).toHaveCSS('color', order === 1 ? 'rgb(255, 209, 64)' : 'rgb(151, 170, 172)')
+        await expect(flag(page, id)).toHaveCSS('color', order === 1 ? 'rgb(255, 209, 64)' : 'rgb(151, 170, 172)')
+      }
+    }
+    for (const viewport of [{ width: 1366, height: 768 }, { width: 390, height: 844 }, { width: 568, height: 320 }]) {
+      await pages[0].setViewportSize(viewport)
+      await expect(marker(pages[0], 'CP1')).toBeVisible()
+      await pages[0].screenshot({ path: `/tmp/wreckage-77-${viewport.width}x${viewport.height}.png`, fullPage: true })
+    }
+  })
+})
+
 for (const reducedMotion of ['no-preference', 'reduce']) {
   test(`only the available flag pulses through captures and reloads (${reducedMotion})`, async ({ browser }) => {
     await scenario(browser, 'STANDING', async ({ pages, command, ownership }) => {
-      async function checkAvailable(id) {
+      async function checkAvailable(id, motionPreference = reducedMotion) {
         for (const page of pages) {
           const available = page.locator('[data-testid="board-checkpoint"][data-state=available]')
           await expect(available).toHaveCount(1)
           await expect(available).toHaveAttribute('data-checkpoint-id', id)
           const locked = page.locator('[data-testid="board-checkpoint"][data-state=locked]')
-          for (const element of await locked.all()) await expect(element).toHaveCSS('animation-name', 'none')
-          if (reducedMotion === 'reduce') {
+          for (const element of await locked.all()) {
+            await expect(element).toHaveCSS('animation-name', 'none')
+            await expect(element).toHaveCSS('transform', 'none')
+            await expect(element).toHaveCSS('filter', 'none')
+          }
+          // Ownership feedback may be transient; the strip has no repeating animation.
+          expect(await page.getByTestId('flag-strip').evaluate(el =>
+            el.getAnimations({ subtree: true }).some(animation => animation.effect.getTiming().iterations === Infinity))).toBe(false)
+          await expect(available).toHaveCSS('color', 'rgb(255, 209, 64)')
+          if (motionPreference === 'reduce') {
             await expect(available).toHaveCSS('animation-name', 'none')
             await expect(available).toHaveCSS('transform', 'none')
-            await expect(available).toHaveCSS('filter', 'none')
-            expect(await available.evaluate(el => getComputedStyle(el).boxShadow)).not.toBe('none')
+            expect(await available.evaluate(el => getComputedStyle(el).filter)).toContain('drop-shadow')
           } else {
             // Sample the live CSS animation at its endpoints, without relying on wall-clock timing.
             const samples = await available.evaluate(el => {
@@ -75,42 +105,46 @@ for (const reducedMotion of ['no-preference', 'reduce']) {
               const sample = time => {
                 animation.currentTime = time
                 const style = getComputedStyle(el)
-                return { scale: new DOMMatrixReadOnly(style.transform).a, brightness: style.filter, glow: style.boxShadow }
+                return { scale: new DOMMatrixReadOnly(style.transform).a, width: el.getBoundingClientRect().width,
+                  glow: style.filter, blur: Number(style.filter.match(/ ([\d.]+)px\)$/)?.[1]) }
               }
-              const low = sample(0), high = sample(600)
+              const low = sample(0), high = sample(500), repeated = sample(1000), nextPeak = sample(1500)
               animation.currentTime = previousTime
               animation.play()
-              return { low, high }
+              return { low, high, repeated, nextPeak, duration: animation.effect.getTiming().duration }
             })
             expect(samples).not.toBeNull()
-            expect(samples.high.scale).toBeGreaterThan(samples.low.scale)
-            expect(samples.high.brightness).not.toBe(samples.low.brightness)
+            expect(samples.duration).toBeGreaterThanOrEqual(900)
+            expect(samples.duration).toBeLessThanOrEqual(1100)
+            expect(samples.high.scale / samples.low.scale).toBeGreaterThanOrEqual(1.09)
+            expect(samples.high.scale / samples.low.scale).toBeLessThanOrEqual(1.2)
+            expect(samples.repeated.scale).toBeCloseTo(samples.low.scale, 3)
+            expect(samples.repeated.glow).toBe(samples.low.glow)
+            expect(samples.nextPeak.scale).toBeCloseTo(samples.high.scale, 3)
+            expect(samples.nextPeak.glow).toBe(samples.high.glow)
+            expect(samples.high.width / samples.low.width).toBeGreaterThanOrEqual(1.09)
             expect(samples.high.glow).not.toBe(samples.low.glow)
+            expect(samples.high.blur - samples.low.blur).toBeGreaterThanOrEqual(3)
           }
         }
       }
-      for (const page of pages) await page.emulateMedia({ reducedMotion })
       await checkAvailable('CP1')
       await command(0, 'Framåt')
       await ownership('Alice', null)
       await checkAvailable('CP2')
       for (const page of pages) await page.reload()
+      await ownership('Alice', null)
       await checkAvailable('CP2')
       await command(1, 'Backa')
       await command(1, 'Framåt')
       await ownership('Alice', 'Bob')
       await checkAvailable('CP3')
-      if (reducedMotion === 'no-preference') {
-        await pages[0].screenshot({ path: '/tmp/wreckage-flag-pulse.png', fullPage: true })
-        // A runtime preference change must immediately replace the pulse with a static highlight.
-        for (const page of pages) {
-          await page.emulateMedia({ reducedMotion: 'reduce' })
-          await expect(marker(page, 'CP3')).toHaveCSS('animation-name', 'none')
-          await expect(marker(page, 'CP3')).toHaveCSS('transform', 'none')
-        }
-        await pages[0].screenshot({ path: '/tmp/wreckage-flag-static.png', fullPage: true })
+      // Both directions take effect during play, including re-enabling a full pulse.
+      for (const preference of ['reduce', 'no-preference', 'reduce']) {
+        for (const page of pages) await page.emulateMedia({ reducedMotion: preference })
+        await checkAvailable('CP3', preference)
       }
-    })
+    }, { reducedMotion })
   })
 }
 
