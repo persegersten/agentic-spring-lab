@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test'
+import { expect, test } from './gameplay-test.mjs'
 
 async function openQueue(page, { reducedMotion = false, tick = 0, queue = [null, null, 'TURN_LEFT', 'FORWARD_1', 'FORWARD_1'] } = {}) {
   const gameId = '10000000-0000-0000-0000-000000000002'

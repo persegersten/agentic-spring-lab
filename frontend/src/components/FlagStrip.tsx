@@ -1,5 +1,6 @@
 import type { Board, Player } from '../types/game'
 import { flagOwnership } from './flagOwnership'
+import { FlagPennant } from './FlagPennant'
 import { useState, type CSSProperties } from 'react'
 import type { FlagTransfer } from '../presentation/flagTransfers'
 
@@ -23,7 +24,7 @@ export function FlagStrip({ board, players, flagTransfers = [], currentPlayerId 
       data-checkpoint-id={flag.id} data-owner-id={flag.owner?.id}
       data-state={flag.owner ? 'owned' : flag.available ? 'available' : 'locked'}>
       {transfer && <TransferHighlight key={transfer.id} transfer={transfer}/>}
-      <b>{flag.order}</b><span className="flag-owner-name" title={flag.owner?.name}>{flag.owner?.name ?? (flag.available ? 'Tillgänglig' : 'Låst')}</span>
+      <FlagPennant order={flag.order} numbered={false}/><b>{flag.order}</b><span className="flag-owner-name" title={flag.owner?.name}>{flag.owner?.name ?? (flag.available ? 'Tillgänglig' : 'Låst')}</span>
     </li>})}
   </ol>
 }

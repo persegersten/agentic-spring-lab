@@ -2,6 +2,7 @@ import { useCallback, useEffect, useReducer, useState } from 'react'
 import { addBot, addPlayer, createGame, getGame, getPlayerGame, startGame } from '../api/games'
 import { acceptSnapshot, initialSnapshotState } from '../presentation/snapshots'
 import { ContinuousGame } from '../components/ContinuousGame'
+import { GameInstructions, GameInstructionsButton, QuickStartGuide } from '../components/GameInstructions'
 import type { Game, PlayerGame, PlayerSession } from '../types/game'
 
 function gameIdFromPath() {
@@ -120,12 +121,10 @@ export function GamePage() {
     if (window.location.pathname !== path) window.history.replaceState({}, '', path)
   }, [lobby, session])
 
-  if (view && session && view.status !== 'WAITING_FOR_PLAYERS') {
-    return <ContinuousGame view={view} session={session} onSnapshot={apply} recoveryEpoch={recoveryEpoch} />
-  }
-
   const gameLink = lobby ? `${window.location.origin}/game/${lobby.id}/lobby` : ''
-  return <main className="landing">
+  const content = view && session && view.status !== 'WAITING_FOR_PLAYERS'
+    ? <ContinuousGame view={view} session={session} onSnapshot={apply} recoveryEpoch={recoveryEpoch} />
+    : <main className="landing">
     <p className="eyebrow">Continuous robot programming</p>
     <h1>WRECKAGE</h1>
     <p className="lead">Programmera. Kollidera. Se kaoset spelas upp.</p>
@@ -136,8 +135,9 @@ export function GamePage() {
       <p>Map: Random Corridors</p>
       <button disabled={working} onClick={() => void create()}>Bjud in till nytt spel</button>
     </section>}
+    {!lobby && !gameIdFromPath() && <QuickStartGuide />}
     {lobby && <section className="panel game-lobby" data-testid="game-lobby">
-      <h2>Spel-lobby</h2>
+      <div className="lobby-heading"><h2>Spel-lobby</h2><GameInstructionsButton /></div>
       <span className="game-code">Spel {lobby.id.slice(0, 8)}</span>
       {lobby.status === 'WAITING_FOR_PLAYERS' ? <>
         <label>Spellänk<input aria-label="Spellänk" readOnly value={gameLink} /></label>
@@ -160,4 +160,7 @@ export function GamePage() {
       </> : <p>Spelet har redan startat och lobbyn är stängd.</p>}
     </section>}
   </main>
+  return <GameInstructions key={session && view ? view.id : 'start'} status={session && view ? view.status : null}>
+    {content}
+  </GameInstructions>
 }

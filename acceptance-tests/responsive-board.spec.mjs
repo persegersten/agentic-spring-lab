@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test'
+import { expect, test } from './gameplay-test.mjs'
 
 const viewports = [
   { width: 320, height: 568 }, { width: 390, height: 844 },
@@ -7,7 +7,7 @@ const viewports = [
   { width: 568, height: 320 }, { width: 667, height: 375 },
 ]
 
-async function openGame(page, viewport, width, height, playerCount) {
+async function openGame(page, viewport, width, height, playerCount, flagOrders = [1]) {
   const gameId = '10000000-0000-0000-0000-000000000001'
   const playerId = '20000000-0000-0000-0000-000000000001'
   const state = {
@@ -16,7 +16,8 @@ async function openGame(page, viewport, width, height, playerCount) {
     players: Array.from({ length: playerCount }, (_, index) => ({ id: index ? `player-${index}` : playerId,
       name: `PlayerWithAVeryLongUnbrokenName${index}`, score: 1000 - index, capturedCheckpoints: index % 4, crashes: 0 })),
     board: { width, height, walls: [], pits: [], obstacles: [],
-      checkpoints: [{ id: 'CP1', order: 1, position: { x: width - 1, y: height - 1 } }],
+      checkpoints: flagOrders.map((order, index) => ({ id: `CP${order}`, order,
+        position: { x: width - flagOrders.length + index, y: height - 1 } })),
       spawnPoints: [], conveyors: [], rotators: [], controlPoints: [] },
     vehicles: [{ id: 'vehicle', playerId, x: 0, y: 0, direction: 'NORTH', status: 'ACTIVE' }],
     placements: [], round: null, shieldAvailable: true,
@@ -93,6 +94,38 @@ for (const [width, height] of [[10, 10], [20, 10], [10, 20]]) {
       })
     }
   }
+}
+
+for (const viewport of [{ width: 390, height: 844 }, { width: 568, height: 320 }]) {
+  test(`flag numbers remain readable on a 16×16 board at ${viewport.width}×${viewport.height}`, async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+    await openGame(page, viewport, 16, 16, 10, [1, 2, 3, 4])
+    const markers = page.getByTestId('board-checkpoint')
+    await expect(markers).toHaveCount(4)
+    const renderedFontSizes = []
+    for (const [index, marker] of (await markers.all()).entries()) {
+      await expect(marker).toHaveText(String(index + 1))
+      // SVG font sizes use viewBox units: include the screen transform so a
+      // nominal 13px SVG font cannot pass while rendering below 3 CSS pixels.
+      const renderedFontSize = await marker.evaluate(element => {
+        const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT)
+        let text
+        while ((text = walker.nextNode())) {
+          if (!text.textContent.trim()) continue
+          const label = text.parentElement
+          const size = parseFloat(getComputedStyle(label).fontSize)
+          const transform = label instanceof SVGGraphicsElement ? label.getScreenCTM() : null
+          return size * (transform ? Math.hypot(transform.a, transform.b) : 1)
+        }
+        return 0
+      })
+      // Preserve at least the previous board marker's 6px minimum.
+      expect(renderedFontSize).toBeGreaterThanOrEqual(6)
+      renderedFontSizes.push(renderedFontSize)
+    }
+    await test.info().attach('rendered flag font sizes', { body: JSON.stringify({ viewport, renderedFontSizes }), contentType: 'application/json' })
+    await page.screenshot({ path: `/tmp/wreckage-flags-readable-16-${viewport.width}x${viewport.height}.png` })
+  })
 }
 
 test('retry, crash and final standings stay visible with ten players on the smallest screen', async ({ page }) => {

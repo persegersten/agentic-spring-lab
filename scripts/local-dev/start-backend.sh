@@ -42,4 +42,4 @@ done
 script_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)
 cd "$script_dir/backend"
 echo "LOCAL DEVELOPMENT — backend — http://localhost:8080 — Ctrl+C stops the service."
-exec ./mvnw spring-boot:run "-Dspring-boot.run.profiles=$profiles"
+exec bash ./mvnw spring-boot:run "-Dspring-boot.run.profiles=$profiles"

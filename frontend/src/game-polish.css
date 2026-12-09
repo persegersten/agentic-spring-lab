@@ -18,7 +18,7 @@
 .conveyor .game-icon,.rotator .game-icon{width:55%;height:55%;max-width:20px;max-height:20px}
 .conveyor[data-direction=EAST] .game-icon{transform:rotate(90deg)}.conveyor[data-direction=SOUTH] .game-icon{transform:rotate(180deg)}.conveyor[data-direction=WEST] .game-icon{transform:rotate(270deg)}
 .rotator{color:#aabdac;border:1px dashed #829888}
-.checkpoint{z-index:5;pointer-events:none;background:none;border:1px solid #a6b78c;border-radius:3px;box-shadow:inset 0 0 0 1px #152222}
+.checkpoint{z-index:5;pointer-events:none;background:none;border:0;border-radius:0;box-shadow:none;color:#97aaac}
 .checkpoint span{color:#e0ecd0;text-shadow:0 1px 1px #000}
 .vehicle{z-index:4}.vehicle small{z-index:2;border:1px solid #74857b66;border-radius:2px;background:#122023eb}
 .vehicle-direction,.board-stage .vehicle-direction{filter:none}
@@ -89,23 +89,32 @@
 .flag-strip{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:3px;list-style:none;padding:0;margin:0 0 4px;font-size:9px;line-height:12px}
 .flag-strip li{min-width:0;display:flex;align-items:center;gap:3px;padding:3px;border:1px solid #73857955;border-radius:2px;background:#172529}
 .flag-strip li span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.flag-strip [data-state=available]{border-color:#dbb66d;color:#f4dfad}
+.flag-strip [data-state=available]{border-color:#ffd140;color:#ffd140}
 .flag-strip [data-state=owned]{border-color:#bed29c;color:#dce9c6}
-.flag-strip [data-state=locked]{color:#a6b4b5}
-.checkpoint[data-state=available]{border:2px solid #dbb66d;background:#dbb66d33;box-shadow:inset 0 0 0 1px #152222,0 0 5px #dbb66d66;animation:flag-available-pulse 1200ms ease-in-out infinite}
-.checkpoint[data-state=locked]{border-style:dashed;opacity:.65}
+.flag-strip [data-state=locked]{color:#97aaac}
+.checkpoint[data-state=available]{color:#ffd140;filter:drop-shadow(0 0 3px #ffd14088);animation:flag-available-pulse 1000ms ease-in-out infinite}
+.checkpoint[data-state=locked]{opacity:.75}
 .checkpoint[data-state=available][data-activating=true]{animation:none}
 @keyframes flag-available-pulse{
-  0%,100%{transform:scale(.96);filter:brightness(1);box-shadow:inset 0 0 0 1px #152222,0 0 3px #dbb66d44}
-  50%{transform:scale(1);filter:brightness(1.18);box-shadow:inset 0 0 0 1px #152222,0 0 8px #dbb66d88}
+  0%,100%{transform:scale(1);filter:brightness(1) drop-shadow(0 0 2px #ffd14066)}
+  50%{transform:scale(1.12);filter:brightness(1.2) drop-shadow(0 0 6px #ffd140bb)}
 }
 @media(prefers-reduced-motion:reduce){.checkpoint[data-state=available]{animation:none}}
 @media(max-height:600px) and (orientation:landscape){.compact-score-list li{line-height:14px}}
 
 .flag-strip li{position:relative;overflow:hidden}
-.flag-strip li>b,.flag-owner-name{position:relative;z-index:1}
+.flag-strip .flag-pennant,.flag-strip li>b,.flag-owner-name{position:relative;z-index:1}
 .flag-strip [data-transferred=true]{border-color:var(--transfer-to);box-shadow:inset 0 0 0 1px var(--transfer-to)}
 .flag-transfer{position:absolute;inset:0;pointer-events:none;animation:flag-owner-transfer var(--transfer-duration) ease-out var(--transfer-delay) both}
 .flag-transfer[data-motion=off]{animation:none;background:linear-gradient(90deg,var(--transfer-from),var(--transfer-to));opacity:.25}
 @keyframes flag-owner-transfer{0%{background-color:var(--transfer-from);opacity:.4}65%{background-color:var(--transfer-to);opacity:.35}100%{background-color:var(--transfer-to);opacity:0}}
 @media(prefers-reduced-motion:reduce){.flag-transfer{animation:none;background:linear-gradient(90deg,var(--transfer-from),var(--transfer-to));opacity:.25}}
+
+/* The pole and pennant carry the marker silhouette; cell bounds stay invisible. */
+.flag-pennant{display:block;width:94%;height:94%;overflow:visible}
+.flag-pole{fill:none;stroke:currentColor;stroke-width:2.5;stroke-linecap:round}
+.flag-cloth{fill:currentColor;stroke:#172529;stroke-width:1;stroke-linejoin:round}
+/* Keep numbering independent of the SVG viewBox at small cell sizes. */
+.board-stage .checkpoint .flag-number{position:absolute;right:0;bottom:0;font-size:clamp(7px,2cqw,14px);line-height:1;font-weight:900;color:#f4ead3;text-shadow:0 1px 1px #101b20,1px 0 1px #101b20,-1px 0 1px #101b20}
+.flag-strip .flag-pennant{width:12px;height:12px;flex-shrink:0}
+.flag-strip li{gap:2px}

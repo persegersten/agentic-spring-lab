@@ -1,7 +1,8 @@
-import { expect, test } from '@playwright/test'
-import { fillProgram, joinGame, startGame, withPlayerPages } from './player-pages.mjs'
+import { expect, test } from './gameplay-test.mjs'
+import { playerSnapshot } from './snapshot-fixture.mjs'
+import { joinGame, startGame, withPlayerPages } from './player-pages.mjs'
 
-test('all players see the same server-owned game board in planning', async ({ browser }) => {
+test('all players see the same server-owned game board during continuous play', async ({ browser }) => {
   await withPlayerPages(browser, ['per', 'alice'], async ({ per, alice }) => {
     await per.goto('/')
     await per.getByRole('button', { name: 'Bjud in till nytt spel', exact: true }).click()
@@ -23,8 +24,8 @@ test('all players see the same server-owned game board in planning', async ({ br
       await expect(page.getByTestId('board-wall')).toHaveAttribute('data-x', '0')
       await expect(page.getByTestId('board-wall')).toHaveAttribute('data-y', '0')
       await expect(page.getByTestId('board-wall')).toHaveAttribute('data-direction', 'NORTH')
-      await expect(page.getByTestId('round-number')).toHaveText('Round 1')
-      await expect(page.getByTestId('game-phase')).toHaveText('Fas PLANNING')
+      await expect(page.locator('h1 span')).toHaveText('Spelar')
+      await expect(page.getByTestId('command-track')).toBeVisible()
       await expect(page.getByTestId('player-vehicle')).toHaveCount(2)
       await expect(page.getByTestId('player-vehicle').filter({ hasText: 'Per' })).toHaveCount(1)
       await expect(page.getByTestId('player-vehicle').filter({ hasText: 'Alice' })).toHaveCount(1)
@@ -48,13 +49,13 @@ test('robot barrels point in the server forward direction', async ({ page }) => 
   const gameId = '10000000-0000-0000-0000-000000000001'
   const playerId = '20000000-0000-0000-0000-000000000001'
   const state = {
-    id: gameId, playerId, status: 'RUNNING', roundLimit: 7, createdAt: '2026-01-01T00:00:00Z', joinDeadline: '2026-01-01T00:05:00Z',
+    ...playerSnapshot(), id: gameId, playerId, status: 'RUNNING', roundLimit: 7, createdAt: '2026-01-01T00:00:00Z', joinDeadline: '2026-01-01T00:05:00Z',
     configuration: { maxPlayers: 2, programSize: 5, planningTimeoutSeconds: 120, joinTimeoutSeconds: 300 },
     players: [
-      { id: playerId, name: 'North' },
-      { id: 'player-east', name: 'East' },
-      { id: 'player-south', name: 'South' },
-      { id: 'player-west', name: 'West' },
+      { ...playerSnapshot().players[0], id: playerId, name: 'North' },
+      { ...playerSnapshot().players[0], id: 'player-east', name: 'East' },
+      { ...playerSnapshot().players[0], id: 'player-south', name: 'South' },
+      { ...playerSnapshot().players[0], id: 'player-west', name: 'West' },
     ],
     board: { mapId: 'test-map', mapName: 'Test Map', width: 5, height: 5,
       walls: [{ cell: { x: 1, y: 1 }, direction: 'NORTH' }], pits: [],
@@ -101,9 +102,11 @@ test('robot barrels point in the server forward direction', async ({ page }) => 
   // Right turns increase the angle even across the full-circle boundary.
   for (const [direction, angle] of [['EAST', 90], ['SOUTH', 180], ['WEST', 270], ['NORTH', 360]]) {
     state.vehicles[0].direction = direction
+    state.continuous.revision++
     await expect(northArrow).toHaveAttribute('data-rotation', String(angle))
   }
   state.vehicles[0].direction = 'WEST'
+  state.continuous.revision++
   await expect(northArrow).toHaveAttribute('data-rotation', '270')
   await expect(northArrow).toHaveCSS('transform', 'matrix(0, -1, 1, 0, 0, 0)')
 })

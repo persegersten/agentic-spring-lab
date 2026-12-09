@@ -10,6 +10,7 @@ import { gameAudio } from '../presentation/audio'
 import { AudioControls } from './AudioControls'
 import { Icon } from './Icon'
 import { commandLabels } from './commandLabels'
+import { GameInstructionsButton } from './GameInstructions'
 import type { MovementOrder, PlayerGame, PlayerSession } from '../types/game'
 import { musicStateFor } from '../presentation/musicSelection'
 
@@ -52,6 +53,7 @@ export function ContinuousGame({view,session,onSnapshot,recoveryEpoch=0}:{recove
   return <MotionConfig reducedMotion="user"><main className="game-page" data-testid="game-page">
       <div className="game-heading">
         <h1>WRECKAGE <span>{finishing ? 'Avslutar' : view.status === 'FINISHED' ? 'Slut' : 'Spelar'}</span></h1>
+        <GameInstructionsButton />
         <AudioControls musicState={musicStateFor(view, recoveryEpoch)}/>
         <TickStatus snapshot={c} running={view.status === 'RUNNING'} finishing={finishing}/>
       </div>

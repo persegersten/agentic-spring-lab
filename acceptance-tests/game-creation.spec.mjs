@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test'
+import { createPlayerContext, expect, test } from './gameplay-test.mjs'
 import { joinGame, withPlayerPages } from './player-pages.mjs'
 
 test('Alice creates a game and Bob joins from a separate session', async ({ browser }) => {
@@ -53,7 +53,7 @@ test('Random Corridors is the only map mode and needs no selection', async ({ pa
 })
 
 test('the lobby stays at the root while two games remain active in one browser', async ({ browser }) => {
-  const context = await browser.newContext()
+  const context = await createPlayerContext(browser)
   const firstGame = await context.newPage()
   const secondGame = await context.newPage()
 
