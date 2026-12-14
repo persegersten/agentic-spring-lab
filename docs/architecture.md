@@ -13,7 +13,7 @@ React frontend -- HTTP / JSON --> Spring Boot backend --> H2 (in memory)
 ```
 
 The frontend and backend are separate applications. In development, Vite proxies
-`/games` to Spring Boot on port 8080. H2 in memory is the only supported database. The `in-memory` profile uses
+`/games` to Spring Boot on port 8080. Gameplay uses H2 in memory; aggregate statistics use a separate retained H2 file. The `in-memory` profile uses
 H2 compatibility syntax for the existing migrations; no PostgreSQL server is needed.
 
 ## Game lifecycle
@@ -393,3 +393,44 @@ Standings display authoritative `capturedCheckpoints` as flags, rather than the
 internal score. Running ties retain join order; final standings retain server
 placements and winner markers. Scores remain in persistence and responses for
 compatibility but are not shown in standings, including their tooltips.
+
+## Public retained game statistics
+
+`GET /status/` serves an aggregate HTML page from the backend, publicly and without
+player/host credentials. Vite and nginx explicitly proxy this route; `/status`
+redirects to it. The page has no scripts, game actions, automatic refresh or
+individual game/player details. Responses use `Cache-Control: no-store`. Each successful `GET /status/` increments
+one durable status-page call and renders a snapshot including that increment.
+Reloads and automated HTTP callers count; this is a request total, not unique
+visitors. `HEAD`, the `/status` redirect, unrelated pages and supporting resources,
+internal statistics reads, and unsupported representations do not count. The
+backend renders the full page in one request, without client fetching or polling;
+Vite/nginx forward the route to that handler without caching it.
+
+The statistics application port accepts only game UUID, actual participant count
+(including bots), and a finished milestone. `JpaGameRepository` captures immutable
+facts at every non-waiting save and records them synchronously **after successful
+transaction commit**. This shared persistence boundary covers flag completion,
+continuous expiry, and legacy round limits without changing deterministic rules.
+Rollback skips all callbacks. A durable UUID primary key and a database singleton
+row lock serialize insert/update operations and atomic call-increment snapshots; finish is monotonic and the first
+participant count is retained. Totals are derived from the same grouped ledger.
+A process-local acknowledgement cache skips database access for repeated running
+saves and already recorded finishes; failures never enter that cache.
+UUIDs are internal deduplication keys and never appear on the public page.
+
+Statistics use a separate embedded file-backed H2 database, with its own Flyway
+history and migrations in `db/statistics`. Gameplay keeps the existing in-memory
+H2 datasource and migrations. `wreckage.statistics.url` (environment variable
+`WRECKAGE_STATISTICS_URL`) defaults to `jdbc:h2:file:./data/statistics;DB_CLOSE_ON_EXIT=FALSE`.
+An application runner seeds all currently available running/finished games;
+finished games contribute to both totals, waiting lobbies contribute neither.
+Initialization and subsequent saves are repeatable. Flyway initializes the original
+tracking timestamp once; earlier lost history cannot be reconstructed.
+
+These are two local transactions, not a distributed transaction. A recording
+failure propagates after gameplay commit; a later successful save or initialization
+reconciles an available game idempotently. An abrupt process/power failure between
+gameplay commit and statistics commit can lose that milestone if the temporary
+game is also lost. Ordinary graceful restarts retain completed statistics writes;
+losing an unfinished game never creates a completion. There is no gameplay recovery.

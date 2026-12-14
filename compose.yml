@@ -9,6 +9,8 @@ services:
     build:
       context: .
       target: backend-runtime
+    volumes:
+      - statistics-data:/app/data
     expose:
       - "8080"
     logging: *default-logging
@@ -24,3 +26,6 @@ services:
       - backend
     logging: *default-logging
     restart: unless-stopped
+
+volumes:
+  statistics-data: {name: wreckage-local-statistics-data}

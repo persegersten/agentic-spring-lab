@@ -10,8 +10,9 @@ The application checkout is `/opt/wreckage`. Production configuration is
 root-owned under `/etc/wreckage`; it is never copied into Git. Backend and
 frontend run as non-root users inside their containers. Caddy is the only
 service publishing host ports (TCP 80 and 443). Backend port 8080 and frontend port 8080 remain on Docker networks.
-The only database is H2 in memory. All game data is lost when the backend
-restarts, is updated, or is rolled back.
+Gameplay uses H2 in memory. All game data is lost when the backend
+restarts, is updated, or is rolled back. Aggregate statistics use a separate retained
+H2 file; see Retained aggregate statistics below.
 
 ## Manual server preparation
 
@@ -64,7 +65,7 @@ cd /opt/wreckage
 
 The script uses sudo only for system packages, protected configuration, service
 management, and Docker. It validates the Compose model before deployment,
-creates the two Caddy named volumes idempotently, builds revision-tagged images,
+creates the Caddy and statistics named volumes idempotently, builds revision-tagged images,
 starts the stack, and verifies container health, internal proxy routing, and
 public HTTPS. Repeating installation preserves configuration and Caddy state.
 Backend recreation discards game data. It never runs `docker compose down --volumes` or a
@@ -292,3 +293,41 @@ data is imported. Once the new services are started, Compose removes the old
 PostgreSQL container with `--remove-orphans`. Its old `wreckage-postgres-data`
 volume, password file, and any backup dumps are left untouched for manual
 retention or removal. They are no longer used by the application.
+
+## Retained aggregate statistics
+
+The public `/status/` page is proxied through nginx to the backend without
+credentials. Gameplay still uses H2 in memory and disappears on backend restart.
+Aggregate game statistics and the cumulative status-page call count share a separate file-backed H2 database at
+`/app/data/statistics` (the physical file is `statistics.mv.db`). Its Flyway history
+is independent of gameplay migrations. No external database service or credentials
+are needed. Local non-container runs use `backend/data/statistics` when started
+from the backend directory; set `WRECKAGE_STATISTICS_URL` to select an isolated
+store for tests. Do not point two backend processes at the same embedded file.
+
+Production mounts the named volume `wreckage-statistics-data` at `/app/data`;
+local Compose uses `wreckage-local-statistics-data`. The image creates this path
+for UID/GID 10001, and Docker initializes a new volume from that owned directory.
+Install/update create the production volume idempotently. Ordinary restart,
+revision update, rollback and container replacement keep the volume and original
+tracking timestamp, game totals, and status-page call count; rollback to an older image leaves retained files untouched.
+Keep this volume when removing containers. Removing volumes (`down --volumes`),
+manual deletion, or changing the volume/database path discards recorded history.
+Include the statistics volume in operator backups while the backend is stopped;
+there is no reset endpoint. Never copy a live embedded database file as a backup.
+
+Milestones are written synchronously after successful gameplay commits. A hard
+process/power failure in the short interval between the two independent database
+commits can lose a milestone whose in-memory game is also lost. Normal shutdown
+retains recorded totals. Initial totals include available games at initialization,
+not history already discarded before this feature. Interrupted running games
+remain starts and do not become finishes on restart.
+
+Status-page responses use `Cache-Control: no-store`; keep `/status/` routed to the
+backend and do not add proxy caching or use it for health checks. Successful GET
+retrievals (including refreshes and automated callers) each add one and show that
+increment immediately. HEAD checks and the `/status` redirect do not count. The
+page performs no polling. The counter starts at zero when migration V2 is first
+applied to the statistics store; migration retains existing totals and the
+original tracking timestamp. Keep the statistics volume through deployment to
+retain the counter and subsequent increments.

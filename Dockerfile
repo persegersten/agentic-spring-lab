@@ -26,7 +26,8 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/* \
     && groupadd --gid 10001 wreckage-app \
     && useradd --uid 10001 --gid 10001 --no-create-home --home-dir /app --shell /usr/sbin/nologin wreckage-app \
-    && chown wreckage-app:wreckage-app /app
+    && mkdir -p /app/data \
+    && chown wreckage-app:wreckage-app /app /app/data
 COPY --from=backend-build --chown=wreckage-app:wreckage-app /build/backend/target/wreckage-0.0.1-SNAPSHOT.jar ./app.jar
 USER wreckage-app:wreckage-app
 CMD ["java", "-jar", "/app/app.jar", "--server.port=8080", "--spring.profiles.active=in-memory"]

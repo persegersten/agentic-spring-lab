@@ -46,6 +46,7 @@ lock_update() {
     flock -n 9 || fail "Another installation or update operation is running."
 }
 ensure_volumes() {
+    docker_cmd volume create wreckage-statistics-data >/dev/null
     local volume
     for volume in wreckage-caddy-data wreckage-caddy-config; do
         docker_cmd volume inspect "$volume" >/dev/null 2>&1 || fail "Required persistent volume $volume is missing."
