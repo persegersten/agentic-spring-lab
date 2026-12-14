@@ -109,7 +109,7 @@ main() {
     revision=$(git rev-parse HEAD 2>/dev/null || echo initial)
     check_ports
     getent ahosts "$domain" >/dev/null 2>&1 || echo "Warning: $domain does not currently resolve from this server." >&2
-    for volume in wreckage-caddy-data wreckage-caddy-config; do docker_cmd volume create "$volume" >/dev/null; done
+    for volume in wreckage-caddy-data wreckage-caddy-config wreckage-statistics-data; do docker_cmd volume create "$volume" >/dev/null; done
     note "Building revision $revision"
     WRECKAGE_IMAGE_TAG=$revision compose build frontend backend
     WRECKAGE_IMAGE_TAG=$revision compose up -d --remove-orphans

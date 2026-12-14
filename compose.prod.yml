@@ -52,6 +52,8 @@ services:
       target: backend-runtime
     environment:
       SPRING_PROFILES_ACTIVE: in-memory
+    volumes:
+      - statistics-data:/app/data
     expose: ["8080"]
     healthcheck:
       test: ["CMD", "curl", "--fail", "--silent", "--show-error", "http://127.0.0.1:8080/games/running"]
@@ -66,6 +68,7 @@ services:
     networks: [application]
 
 volumes:
+  statistics-data: {name: wreckage-statistics-data}
   caddy-data: {name: wreckage-caddy-data}
   caddy-config: {name: wreckage-caddy-config}
 

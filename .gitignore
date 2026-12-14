@@ -41,3 +41,6 @@ acceptance-tests/node_modules/
 # Local deployment configuration, state, backups, and secrets
 .env
 .wreckage/
+
+# Local retained aggregate statistics
+/backend/data/
